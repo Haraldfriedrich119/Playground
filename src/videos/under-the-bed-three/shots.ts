@@ -12,7 +12,7 @@ const under = (o: { t0?: number; k?: number; take?: boolean; seed?: number }) =>
   const ph = await phone(S, 1.5), P0 = V(0.075, 0.285, 0.001), arm = await herArm(S, [0.26, -0.34, 0.1]); S.area([2.2, -3.2, 2.2], 1, 14, MOON, [0, 0.2, 0.2]); S.area([-1.2, -3.6, 1.6], 0.5, 8, [1, 0.8, 0.6], [0, 0, 0]);
   const tm = (r: number) => (!t0 || take ? t0 + r * (k || 1) : t0 + r), E0: V3 = [0.02, -0.44, 0.135];
   return shot(S, {
-    exposure: 1.6, probe: [0.1, 0.15, 0.22], vpls: 64, bloom: 0.08,
+    exposure: 0.75, probe: [0.1, 0.15, 0.22], vpls: 64, bloom: 0.08,
     update: (r) => {
       const t = tm(r), tk = take ? ease(r, 1.7, 4.6) : 0, go = ease(t, 0.1, 1.38), back = take ? 0 : ease(t, 3.4, 5.2); ph.bright(0.11 + 0.89 * ease(t, 1.42, 1.62)); const pull = V(0.02, -0.4, 0.055 * Math.min(1, 3 * tk)).multiplyScalar(tk);
       ph.g.position.copy(P0).add(pull); ph.g.rotation.set(0.10 * Math.min(1, tk * 4), 0.05 * tk, 0.75 - 0.35 * tk, "ZYX"); arm.group.position.set(0.26 + 0.05 * (1 - go), -0.34 - 0.17 * (1 - go) - 0.03 * back, 0.1 + 0.025 * Math.sin(Math.PI * go)).add(pull); if (!take) arm.group.position.add(V(wobble(t, 11, 0.0025), wobble(t, 12, 0.002), wobble(t, 13, 0.0015, 2)));
@@ -37,9 +37,9 @@ const door = async (): Promise<Shot> => {
   for (const x of [-1, 1]) { S.box([0.1, 5, 2.7], [x * 0.86, -2.5, 1.35], M.wall, 0); S.box([0.1, 2.5, 2.7], [x * 1.4, 1.37, 1.35], tile, 0); S.box([0.24, 0.016, 0.08], [x * (0.41 + 0.205), -0.008, 0.04], M.white, 0.004); S.box([0.016, 4, 0.08], [x * 0.802, -2, 0.04], M.white, 0.004); } S.box([3, 0.1, 2.7], [0, 2.5, 1.35], tile, 0); S.box([3, 6.6, 0.1], [0, -0.6, 2.75], M.ceil, 0); S.box([3, 0.1, 2.7], [0, -4, 1.35], M.wall, 0);
   S.area([0, 1.3, 2.4], 0.7, 260, [1, 0.84, 0.62], [0, 1.2, 0], { bounce: 0.6 }); const low = S.area([0, 0.75, 0.34], 0.6, 110, [1, 0.82, 0.58], [0, 0, 0], { sizeY: 0.25 }); S.area([-0.5, -3.4, 1.9], 0.6, 5, MOON, [0.2, 0, 1]);
   const arm = await person("his_knife"); S.add(arm.group); const c = V(...(arm.world("c") as V3)), ax = V(...(arm.world("ax") as V3)), k = await knife(S); const X = ax.clone().cross(V(0, 0, 1)).normalize(), Z = X.clone().cross(ax); k.matrixAutoUpdate = true; k.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, ax, Z).multiply(new THREE.Matrix4().makeRotationY(rad(25)))); const k0 = c.clone().addScaledVector(X, 0.009); k.position.copy(k0); k.updateMatrixWorld(true);
-  const eye = V(0, -1.22, 1.6), mid = c.clone().addScaledVector(ax, 0.16), n = V(1, 0, 0).applyQuaternion(k.quaternion).normalize(), ref = mid.clone().sub(eye).normalize().reflect(n); const g0 = mid.clone().addScaledVector(ref, 0.7); const glint = S.area([g0.x, g0.y, g0.z], 0.12, 0.03, [0.7, 0.8, 1], [mid.x, mid.y, mid.z], { diff: 0, bounce: 0 }); void glint; const n1 = DUR.door;
+  const eye = V(0, -1.22, 1.6), mid = c.clone().addScaledVector(ax, 0.16), n = V(1, 0, 0).applyQuaternion(k.quaternion).normalize(), ref = mid.clone().sub(eye).normalize().reflect(n); const g0 = mid.clone().addScaledVector(ref, 0.7); const glint = S.area([g0.x, g0.y, g0.z], 0.12, 0.03, [0.7, 0.8, 1], [mid.x, mid.y, mid.z], { diff: 0, bounce: 0, spec: -1 }); void glint; const n1 = DUR.door;
   return shot(S, {
-    exposure: 1.85, probe: [0, -0.7, 1.2], vpls: 72, bloom: 0.10,
+    exposure: 0.85, probe: [0, -0.7, 1.2], vpls: 72, bloom: 0.10,
     update: (t) => { const lag = Math.sin(((t - 0.35) * 6.283) / 4.2); const o = V(wobble(t, 26, 0.004), 0.03 * ease(t, 0.2, n1), 0.006 * lag).add(V(0.05, -0.1, -0.62).multiplyScalar(1 - ease(t, 1.95, 3.1))); arm.group.position.copy(o); k.position.copy(k0).add(o); low.power = 110 * (1 + 0.1 * noise(t * 2.3, 3.3, 0.1)); },
     view: (t) => ({ pos: V(wobble(t, 21, 0.01), -1.22 + 0.05 * ease(t, 0.2, n1) + wobble(t, 22, 0.006), 1.6 + 0.005 * Math.sin((t * 6.283) / 4.2)), look: V(0.03 + wobble(t, 23, 0.016), 0, 0.74 + wobble(t, 24, 0.016)), lens: 21, roll: 1.5 + wobble(t, 25, 1.1), fstop: 5.6, focus: 1.35 }),
   });

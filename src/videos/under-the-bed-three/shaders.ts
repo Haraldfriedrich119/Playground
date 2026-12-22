@@ -9,7 +9,7 @@ in vec3 posB; in vec3 norB;
 #ifdef VCOL_
 in vec3 vcol; out vec3 vCol;
 #endif
-uniform float uMix; out vec3 vP, vN, vO, vON; out vec2 vT; flat out mat3 vM;
+uniform float uMix; invariant gl_Position; out vec3 vP, vN, vO, vON; out vec2 vT; flat out mat3 vM;
 void main(){
   vec3 p = position, n = normal;
   #ifdef ANIM_
@@ -31,7 +31,7 @@ float vnoise(vec3 p){ vec3 f = fract(p), i = floor(p); f = f * f * (3. - 2. * f)
 float fbm(vec3 p){ return .5 * vnoise(p) + .25 * vnoise(p * 2.03 + 7.) + .15 * vnoise(p * 4.1 + 3.) + .1 * vnoise(p * 8.3 + 1.); }
 `;
 const SURF_U = /* glsl */ `
-uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
+uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uSat, uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
 in vec3 vP, vN, vO, vON; in vec2 vT; flat in mat3 vM;
 #ifdef VCOL_
 in vec3 vCol;
@@ -83,7 +83,13 @@ void main(){
     vec3 Q = vO, W = pow(abs(vON), vec3(6.));
     #endif
     W /= W.x + W.y + W.z; float rt = rn(5u); vec3 qx = dFdx(Q) * uQ.w, qy = dFdy(Q) * uQ.w; Q *= uQ.w; vec2 u, ux, uy;
-    if (rt < W.x) { u = Q.yz; ux = qx.yz; uy = qy.yz; T = vec3(0,1,0); B = vec3(0,0,1); } else if (rt < W.x + W.y) { u = Q.xz; ux = qx.xz; uy = qy.xz; T = vec3(1,0,0); B = vec3(0,0,1); } else { u = Q.xy; ux = qx.xy; uy = qy.xy; T = vec3(1,0,0); B = vec3(0,1,0); }
+    if (rt < W.x) { u = Q.yz; ux = qx.yz; uy = qy.yz; T = vec3(0,1,0); B = vec3(0,0,1); } else if (rt < W.x + W.y) { u = Q.xz; ux = qx.xz; uy = qy.xz; T = vec3(1,0,0); B = vec3(0,0,1); } else {
+    #ifdef TURN_
+    u = Q.yx; ux = qx.yx; uy = qy.yx; T = vec3(0,1,0); B = vec3(1,0,0);
+    #else
+    u = Q.xy; ux = qx.xy; uy = qy.xy; T = vec3(1,0,0); B = vec3(0,1,0);
+    #endif
+    }
     #ifndef WORLD_
     u += uObj * vec2(3.7, 5.3); T = normalize(vM * T); B = normalize(vM * B);
     #endif
@@ -94,6 +100,9 @@ void main(){
   #endif
   #ifdef USE_MAP_
   alb *= TX(uMap).rgb;
+  #ifdef SAT_
+  alb = max(vec3(0.), mix(vec3(dot(alb, vec3(.2126, .7152, .0722))), alb, uSat));
+  #endif
   #endif
   #ifdef USE_NOR_
   tn = TX(uNor).xyz * 2. - 1.; N = normalize(N + (T * tn.x + B * tn.y) * uP.z);
@@ -125,7 +134,7 @@ void main(){
   #endif
   if (dot(N, V) < .02) N = normalize(N + V * (.02 - dot(N, V)));
   rough = clamp(rough, .035, 1.); float nv = max(dot(N, V), .02), a = rough * rough, a2 = max(a * a, 1e-5); vec3 F0 = mix(vec3(.08 * uR.y), alb, metal), dif = alb * (1. - metal); vec3 col = vec3(0.), spc = vec3(0.);
-  float smo = 1. - smoothstep(.22, .36, rough); // smooth things mirror the lamp shape, rough things get a highlight
+  float smo = 1. - smoothstep(.12, .24, rough); // smooth things mirror the lamp shape, rough things get a highlight
   vec3 dL = vec3(0.);
   // random mirror direction (GGX) for this picture and pixel
   float r1 = rn(60u), r2 = rn(61u), ct = sqrt((1. - r1) / (1. + (a2 - 1.) * r1)), st = sqrt(max(0., 1. - ct * ct)), ph = 6.28318 * r2; vec3 X = normalize(abs(N.z) < .9 ? cross(N, vec3(0,0,1)) : cross(N, vec3(1,0,0))), Y = cross(N, X), Hr = X * (st * cos(ph)) + Y * (st * sin(ph)) + N * ct, R = reflect(-V, Hr); if (dot(R, G) < 0.) R = reflect(R, G);
@@ -142,10 +151,11 @@ void main(){
       dL += uTransCol / max(alb, vec3(.02)) * E * max(0., -nl) * s * uQ.z * uLd[k].w;
       #endif
     #endif
-    if (uLp[k].w > 0. && s > 0.) {
+    float sp = uLp[k].w; if (sp < 0.) sp = metal > .5 ? -sp : 0.; // below 0 = a glint that only metal shows
+    if (sp > 0. && s > 0.) {
       vec3 h = normalize(l + V); float nh = max(0., dot(N, h)), vh = max(0., dot(V, h)); vec3 F = F0 + (1. - F0) * pow(1. - vh, 5.);
-      if (nl > 0.) spc += F * min(ggx(nh, a2) * vis(nl, nv, a2), 40.) * nl * E * uLp[k].w * (1. - smo);
-      if (smo > 0.) { float dn = dot(R, uLd[k].xyz); if (dn < 0.) { float t = dot(uL0[k].xyz - vP, uLd[k].xyz) / dn; if (t > 0.) { vec3 h2 = vP + R * t - uL0[k].xyz; float x = dot(h2, uLx[k].xyz) / uLx[k].w, y = dot(h2, uLy[k].xyz) / uLy[k].w; if (abs(x) < 1. && abs(y) < 1.) spc += Fr * uLc[k].rgb / (4. * uLx[k].w * uLy[k].w) * smo * uLp[k].w * ao; } } }
+      if (nl > 0.) spc += F * min(ggx(nh, a2) * vis(nl, nv, a2), 40.) * nl * E * sp * (1. - smo);
+      if (smo > 0.) { float dn = dot(R, uLd[k].xyz); if (dn < 0.) { float t = dot(uL0[k].xyz - vP, uLd[k].xyz) / dn; if (t > 0.) { vec3 h2 = vP + R * t - uL0[k].xyz; float x = dot(h2, uLx[k].xyz) / uLx[k].w, y = dot(h2, uLy[k].xyz) / uLy[k].w; if (abs(x) < 1. && abs(y) < 1.) spc += Fr * uLc[k].rgb / (4. * uLx[k].w * uLy[k].w) * smo * sp * ao; } } }
       #ifdef CLEAR_
       { float c2 = .0025; spc += (.04 + .96 * pow(1. - vh, 5.)) * min(ggx(max(0., dot(Ns, h)), c2) * vis(max(nl, .01), nv, c2), 30.) * max(nl, 0.) * E * uS.w; }
       #endif
@@ -162,7 +172,7 @@ void main(){
     #ifdef SSS_
     nt = max(0., (nl + .25) / 1.5625);
     #endif
-    if (cl <= 0. || nt <= 0.) continue; float s = shadow(k, vP, Ns, d, 1.8, th); ind += uLc[k].rgb * cl * nt * s / max(d * d, .035);
+    if (cl <= 0. || nt <= 0.) continue; vec4 cq = uLm[k] * vec4(vP, 1.); vec2 ce = abs(cq.xy / max(cq.w, 1e-4)); float s = shadow(k, vP, Ns, d, 1.8, th) * (1. - smoothstep(.72, .97, max(ce.x, ce.y))); ind += uLc[k].rgb * cl * nt * s / max(d * d, .035);
   }
   dL += ind * ao;
   #ifdef SHEEN_

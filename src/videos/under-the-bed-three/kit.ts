@@ -119,12 +119,17 @@ export const person = async (name: string, dress?: Dress): Promise<Person> => {
   for (const p of j.parts) {
     const g = new THREE.BufferGeometry(); g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(b, p.uv, p.verts * 2), 2)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(b, p.index, p.tris * 3), 1)); const P: THREE.BufferAttribute[] = [], N: THREE.BufferAttribute[] = [], n3 = p.verts * 3;
     for (let f = 0; f < p.frames; f++) { const q = new Uint16Array(b, p.pos + f * n3 * 2, n3), o = new Float32Array(n3); for (let i = 0; i < n3; i++) o[i] = p.lo[i % 3] + (q[i] / 65535) * p.span[i % 3]; P.push(new THREE.BufferAttribute(o, 3)); N.push(new THREE.BufferAttribute(new Int16Array(b, p.nor + f * n3 * 2, n3), 3, true)); }
-    const s = dress?.(p.name, p.tex) ?? (await wear(p.name, p.tex)); if (!s) continue; const m = surf(s); m.defines.ANIM_ = 1; g.setAttribute("position", P[0]); g.setAttribute("posB", P[0]); g.setAttribute("normal", N[0]); g.setAttribute("norB", N[0]); const me = new THREE.Mesh(g, m); parts[p.name] = me; group.add(me); jobs.push({ g, P, N, m });
+    const s = dress?.(p.name, p.tex) ?? (await wear(p.name, p.tex)); if (!s) continue; const m = surf(s); m.defines.ANIM_ = 1; g.setAttribute("position", P[0]); g.setAttribute("posB", P[0]); g.setAttribute("normal", N[0]); g.setAttribute("norB", N[0]); g.userData.lod = coarse(P[0].array as Float32Array, g.index!.array as Uint32Array, 0.011); const me = new THREE.Mesh(g, m); parts[p.name] = me; group.add(me); jobs.push({ g, P, N, m });
   }
   const frames = Math.max(...j.parts.map((p) => p.frames));
   const pose = (x: number, loop = false) => { for (const { g, P, N, m } of jobs) { const F = P.length; const y = loop ? ((x % F) + F) % F : clamp(x, 0, F - 1); const a = Math.floor(y) % F, c = loop ? (a + 1) % F : Math.min(F - 1, a + 1); g.setAttribute("position", P[a]); g.setAttribute("normal", N[a]); g.setAttribute("posB", P[c]); g.setAttribute("norB", N[c]); m.uniforms.uMix.value = y - Math.floor(y); } };
   return { group, meta: j.meta, frames, pose, parts, world: (k) => j.meta[k] as number[] };
 };
+/** fewer triangles for soft shadows: corners in the same small cube become one */
+function coarse(p: Float32Array, ix: Uint32Array, s: number) {
+  const first = new Map<number, number>(), to = new Uint32Array(p.length / 3); for (let i = 0; i < to.length; i++) { const k = (Math.floor(p[i * 3] / s) + 512) * 1048576 + (Math.floor(p[i * 3 + 1] / s) + 512) * 1024 + Math.floor(p[i * 3 + 2] / s) + 512; const f = first.get(k); if (f === undefined) { first.set(k, i); to[i] = i; } else to[i] = f; }
+  const o: number[] = []; for (let i = 0; i < ix.length; i += 3) { const a = to[ix[i]], b = to[ix[i + 1]], c = to[ix[i + 2]]; if (a !== b && b !== c && a !== c) o.push(a, b, c); } return new THREE.BufferAttribute(new Uint32Array(o), 1);
+}
 const T = (f: string, srgb: boolean) => tex(`people/tex/${f.replace(/\.png$/, srgb ? ".webp" : ".jpg")}`, srgb);
 /** default clothes and skin */
 export const wear = async (name: string, t: Record<string, string>, o: Surf = {}): Promise<Surf | null> => {
@@ -133,7 +138,7 @@ export const wear = async (name: string, t: Record<string, string>, o: Surf = {}
   if (/eyebrow|eyelash/.test(name)) return { map, rough: 0.6, alphaTest: true, ...o };
   if (/low-poly|eyes/.test(name)) return { map, rough: 0.08, clearcoat: 1, ...o };
   if (/shoes/.test(name)) return { map, normalMap, rough: 0.45, ...o };
-  if (/suit/.test(name)) { const w = await tex("ph/denim_fabric_03/nor.jpg", false); return { map, normalMap, aoMap, rough: 0.86, sheen: 0.35, detail: w, detailScale: 9, detailAmt: 0.35, bump: 1.15, spec: 0.35, ...o }; }
+  if (/suit/.test(name)) { const his = /^(him|man|fig)_male/.test(name); const w = await tex("ph/denim_fabric_03/nor.jpg", false); return { map, normalMap, aoMap, rough: 0.86, sheen: 0.35, detail: w, detailScale: 9, detailAmt: 0.35, bump: 1.15, spec: 0.35, ...(his ? { sat: 0.22, color: [0.34, 0.35, 0.35] as V3 } : {}), ...o }; }
   if (map) return { map, rough: 0.46, sss: 1, spec: 0.42, detail: await tex("ph/painted_plaster_wall/nor.jpg", false), detailScale: 14, detailAmt: 0.10, ...o }; // skin
   return null;
 };

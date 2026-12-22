@@ -25,6 +25,7 @@ export interface Surf {
   rough?: number; metal?: number; bump?: number; emissive?: V3; emissiveMap?: THREE.Texture | null; alpha?: number; alphaTest?: boolean;
   /** 1 = light goes under the skin */ sss?: number; sheen?: number; trans?: number; transColor?: V3; side?: THREE.Side; triplanar?: boolean; scale?: number;
   dust?: number; detail?: THREE.Texture | null; detailScale?: number; detailAmt?: number; world?: boolean; spec?: number; wet?: number; cast?: boolean; vary?: number; mode?: number; clipZ?: number; folds?: number; foldScale?: number; clearcoat?: number;
+  /** texture runs along Y instead of X */ turn?: boolean; /** 0 = grey, 1 = as photographed */ sat?: number;
 }
 let uid = 1;
 const DUMMY = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
@@ -33,12 +34,12 @@ const DUMMY = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255,
 export const surf = (s: Surf): THREE.ShaderMaterial => {
   const d: Record<string, number | string> = {};
   if (s.map) d.USE_MAP_ = 1; if (s.normalMap) d.USE_NOR_ = 1; if (s.roughMap) d.USE_ROUGH_ = 1; if (s.armMap) d.USE_ARM_ = 1; if (s.aoMap) d.USE_AO_ = 1; if (s.emissiveMap) d.USE_EMAP_ = 1;
-  if (s.alphaTest) d.USE_ATEST_ = 1; if (s.sss) d.SSS_ = 1; if (s.trans) d.TRANS_ = 1; if (s.triplanar) d.TRIPLANAR_ = 1; if (s.dust) d.DUST_ = 1; if (s.detail) d.DETAIL_ = 1; if (s.world) d.WORLD_ = 1; if (s.sheen) d.SHEEN_ = 1; if (s.folds) d.FOLDS_ = 1; if (s.mode) d.MODE_ = s.mode; if (s.clearcoat) d.CLEAR_ = 1;
+  if (s.alphaTest) d.USE_ATEST_ = 1; if (s.sss) d.SSS_ = 1; if (s.trans) d.TRANS_ = 1; if (s.triplanar) d.TRIPLANAR_ = 1; if (s.dust) d.DUST_ = 1; if (s.detail) d.DETAIL_ = 1; if (s.world) d.WORLD_ = 1; if (s.sheen) d.SHEEN_ = 1; if (s.folds) d.FOLDS_ = 1; if (s.mode) d.MODE_ = s.mode; if (s.clearcoat) d.CLEAR_ = 1; if (s.turn) d.TURN_ = 1; if (s.sat !== undefined) d.SAT_ = 1;
   const m = new THREE.ShaderMaterial({
     vertexShader: MAIN_VERT, fragmentShader: MAIN_FRAG, glslVersion: THREE.GLSL3, side: s.side ?? THREE.DoubleSide, defines: d,
     uniforms: {
       uColor: { value: new THREE.Vector3(...(s.color ?? [1, 1, 1])) }, uMap: { value: s.map ?? DUMMY }, uNor: { value: s.normalMap ?? DUMMY }, uRoughMap: { value: s.roughMap ?? DUMMY }, uArm: { value: s.armMap ?? DUMMY }, uAO: { value: s.aoMap ?? DUMMY }, uEmap: { value: s.emissiveMap ?? DUMMY },
-      uDetail: { value: s.detail ?? DUMMY }, uDetailScale: { value: s.detailScale ?? 10 }, uDetailAmt: { value: s.detailAmt ?? 1 },
+      uDetail: { value: s.detail ?? DUMMY }, uDetailScale: { value: s.detailScale ?? 10 }, uDetailAmt: { value: s.detailAmt ?? 1 }, uSat: { value: s.sat ?? 1 },
       uP: { value: new THREE.Vector4(s.rough ?? 1, s.metal ?? 0, s.bump ?? 1, s.alpha ?? 1) }, uQ: { value: new THREE.Vector4(s.sss ?? 0, s.sheen ?? 0, s.trans ?? 0, 1 / (s.scale ?? 1)) }, uR: { value: new THREE.Vector4(s.dust ?? 0, s.spec ?? 0.5, s.wet ?? 0, s.vary ?? 0) }, uS: { value: new THREE.Vector4(s.clipZ ?? 1e3, s.folds ?? 0, s.foldScale ?? 1, s.clearcoat ?? 0) },
       uEmi: { value: new THREE.Vector3(...(s.emissive ?? [0, 0, 0])) }, uTransCol: { value: new THREE.Vector3(...(s.transColor ?? s.color ?? [1, 1, 1])) },
       uMix: { value: 0 }, uObj: { value: uid++ * 0.137 % 1 },
@@ -152,11 +153,11 @@ export class PovRenderer {
       const a = (hal(i + 1, 2) + hal(k + 1, 5)) % 1, b = (hal(i + 1, 3) + hal(k + 1, 7)) % 1; const p = this.lampPoint(l, a, b), { x, y, z } = this.basis(l); (U.uLx.value as THREE.Vector4[])[k].set(x.x, x.y, x.z, l.size / 2); (U.uLy.value as THREE.Vector4[])[k].set(y.x, y.y, y.z, (l.sizeY ?? l.size) / 2); (U.uL0.value as THREE.Vector4[])[k].set(l.pos.x, l.pos.y, l.pos.z, 0); this.shadowMap(k, p, z, l.cone ?? 140, l.far ?? 30, l.res ?? this.res);
       p4[k].set(p.x, p.y, p.z, l.spec ?? 1); d4[k].set(z.x, z.y, z.z, l.diff ?? 1); const e = l.power / Math.PI; c4[k].set(l.color[0] * e, l.color[1] * e, l.color[2] * e, l.far ?? 30);
     });
-    thick.forEach((m) => { m.visible = false; }); let q = 0; if (vp.length) for (let j = 0; j < perPass; j++) {
+    thick.forEach((m) => { m.visible = false; }); const lod = ms.filter((m) => m.geometry.userData.lod); lod.forEach((m) => { m.userData.ix = m.geometry.index; m.geometry.setIndex(m.geometry.userData.lod); }); let q = 0; if (vp.length) for (let j = 0; j < perPass; j++) {
       const v = vp[(i * perPass + j) % vp.length], k = MAX_L + q, l = s.lamps[v.lamp]; if (l.power <= 1e-5) continue; const p = v.p.clone().addScaledVector(v.n, 0.012); this.shadowMap(k, p, v.n, 152, 30, Math.min(this.res, 512));
       const use = Math.min(n * perPass, 1e9), e = l.power / Math.PI * (vp.length / perPass) * (Math.ceil(use / vp.length) * vp.length === use ? 1 : 1); p4[k].set(p.x, p.y, p.z, 0); d4[k].set(v.n.x, v.n.y, v.n.z, 1); c4[k].set(v.c[0] * e, v.c[1] * e, v.c[2] * e, 30); q++;
     }
-    U.uNL.value = L.length; U.uNV.value = q; ms.forEach((m, k) => { m.material = keep[k]; m.visible = m.userData.v0; });
+    lod.forEach((m) => m.geometry.setIndex(m.userData.ix)); U.uNL.value = L.length; U.uNV.value = q; ms.forEach((m, k) => { m.material = keep[k]; m.visible = m.userData.v0; });
   }
   /** small cube picture of the room, seen by metal, glass and polished floors */
   private bakeEnv(vp: VPL[]) {
@@ -166,30 +167,38 @@ export class PovRenderer {
     for (let i = 0; i < N; i++) { this.U.uPass.value = i; this.lights(i, N, vp, MAX_V); this.gl.setClearColor(0x000000, 1); this.gl.autoClear = true; cc.update(this.gl, this.scene); this.gl.autoClear = false; this.quad.material = this.cp; this.cp.uniforms.uW.value = 1 / N; for (let f = 0; f < 6; f++) { this.cp.uniforms.uF.value = f; this.gl.setRenderTarget(this.env, f); this.gl.render(this.qs, this.qc); } }
     this.U.uEnvOn.value = 1; this.envReady = true;
   }
+  private prof: Record<string, number> = {}; profile = false; private tick0 = 0;
+  /** real time per stage (waits for the software GPU), only for measuring */
+  private tick(k: string) { if (!this.profile) return; const g = this.gl.getContext(), px = new Float32Array(4); this.gl.setRenderTarget(this.accum[0]); g.readPixels(0, 0, 1, 1, g.RGBA, g.FLOAT, px); const n = performance.now(); if (k) this.prof[k] = Math.round((this.prof[k] ?? 0) + n - this.tick0); this.tick0 = n; }
+  /** depth first, then every pixel is shaded exactly once */
+  private primary(c: THREE.Camera) {
+    const ms = this.meshes(), keep = ms.map((m) => m.material as THREE.ShaderMaterial); ms.forEach((m, i) => { m.material = this.depthOf(keep[i]); }); this.gl.render(this.scene, c);
+    ms.forEach((m, i) => { m.material = keep[i]; keep[i].depthFunc = THREE.EqualDepth; keep[i].depthWrite = false; }); this.gl.render(this.scene, c); keep.forEach((k) => { k.depthFunc = THREE.LessEqualDepth; k.depthWrite = true; });
+  }
   /** @returns ms */
   render(time: number, frame: number, fps: number) {
     const T0 = performance.now(), s = this.shot!, gl = this.gl, N = this.samples, sh = (s.shutter ?? 0.5) / fps; gl.info.reset();
     const upd = (t: number) => { s.update?.(t); s.root.updateMatrixWorld(true); for (const l of s.lamps) l.update?.(t, l); };
     upd(time); const nv = s.vpls ?? 64; if (!this.vplCache || s.lamps.some((l) => l.moves && (l.bounce ?? 1) > 0)) this.vplCache = this.bounce(nv);
     const vp = this.vplCache, per = Math.max(1, Math.min(MAX_V, Math.ceil(vp.length / N))); this.U.uAmb.value.set(...s.ambient); this.U.uHaze.value = s.haze ?? 0;
-    if (!this.envReady) this.bakeEnv(vp);
+    this.prof = {}; this.tick(""); if (!this.envReady) this.bakeEnv(vp); this.tick("env");
     gl.setClearColor(0x000000, 1); for (const a of this.accum) { gl.setRenderTarget(a); gl.clear(); }
     // use every bounce light equally often
     let A = 0; const loops = Math.max(1, Math.floor((N * per) / Math.max(1, vp.length))), use = vp.length ? vp.slice(0, Math.min(vp.length, N * per)) : vp; void loops;
     for (let i = 0; i < N; i++) {
-      const t = time + ((i + 0.5) / N - 0.5) * sh; upd(t); this.lights(i, N, use, per); const v = s.view(t), c = this.cam, P = new THREE.Vector3(...(v.pos as V3)), Q = new THREE.Vector3(...(v.look as V3));
+      const t = time + ((i + 0.5) / N - 0.5) * sh; upd(t); this.tick(""); this.lights(i, N, use, per); this.tick("lights"); const v = s.view(t), c = this.cam, P = new THREE.Vector3(...(v.pos as V3)), Q = new THREE.Vector3(...(v.look as V3));
       const z = Q.clone().sub(P).normalize(), x = z.clone().cross(new THREE.Vector3(0, 0, 1)).normalize(), y = x.clone().cross(z), ro = (v.roll * Math.PI) / 180, X = x.clone().multiplyScalar(Math.cos(ro)).addScaledVector(y, Math.sin(ro)), Y = y.clone().multiplyScalar(Math.cos(ro)).addScaledVector(x, -Math.sin(ro));
       const r = Math.sqrt(hal(i + 1, 5)), q = 6.28318 * hal(i + 1, 7), ap = (v.lens / 1000 / v.fstop) / 2, lx = r * Math.cos(q) * ap, ly = r * Math.sin(q) * ap; const fov = 2 * Math.atan(18 / v.lens), hh = Math.tan(fov / 2) * c.near, hw = (hh * this.w) / this.h, k = c.near / v.focus;
       const jx = ((hal(i + 1, 2) - 0.5) * 1.3 * 2 * hw) / this.w, jy = ((hal(i + 1, 3) - 0.5) * 1.3 * 2 * hh) / this.h;
       c.position.copy(P).addScaledVector(X, lx).addScaledVector(Y, ly); c.matrixAutoUpdate = false; c.matrix.makeBasis(X, Y, z.clone().negate()).setPosition(c.position); c.matrixWorld.copy(c.matrix); c.matrixWorldNeedsUpdate = false; c.matrixWorldInverse.copy(c.matrixWorld).invert();
       c.projectionMatrix.makePerspective(-hw - lx * k + jx, hw - lx * k + jx, hh - ly * k + jy, -hh - ly * k + jy, c.near, c.far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-      this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); gl.render(this.scene, c);
+      this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); this.primary(c); this.tick("picture");
       this.add.uniforms.uA.value = this.accum[A].texture; this.add.uniforms.uB.value = this.pass.texture; this.full(this.add, this.accum[1 - A]); A = 1 - A;
     }
     const b = this.blur.uniforms; this.resolve(A, N); let src: THREE.Texture = this.sharp.texture; for (let k = 0; k < 5; k++) { const a = this.bl[k * 2], d = this.bl[k * 2 + 1]; b.uA.value = src; b.uDir.value.set(1 / a.width, 0); this.full(this.blur, a); b.uA.value = a.texture; b.uDir.value.set(0, 1 / a.height); this.full(this.blur, d); src = d.texture; }
     const o = this.post.uniforms; o.uA.value = this.sharp.texture; [0, 1, 2, 3, 4].forEach((k) => { o[`uB${k}`].value = this.bl[k * 2 + 1].texture; }); o.uExp.value = 2 ** s.exposure; o.uBloom.value = s.bloom ?? 0.06; o.uFrame.value = frame; o.uGrade.value.set(s.grade?.contrast ?? 1, s.grade?.sat ?? 1, 0, 0); o.uTint.value.set(...(s.grade?.tint ?? [1, 1, 1]));
     this.full(this.post, null); const px = new Uint8Array(4); gl.getContext().readPixels(0, 0, 1, 1, gl.getContext().RGBA, gl.getContext().UNSIGNED_BYTE, px); // waits until the picture is finished
-    this.stats = { ms: Math.round(performance.now() - T0), calls: gl.info.render.calls, tris: gl.info.render.triangles, vpls: vp.length }; return this.stats.ms;
+    this.stats = { ms: Math.round(performance.now() - T0), calls: gl.info.render.calls, tris: gl.info.render.triangles, vpls: vp.length, ...this.prof }; return this.stats.ms;
   }
   dispose() { this.gl.dispose(); }
 }
