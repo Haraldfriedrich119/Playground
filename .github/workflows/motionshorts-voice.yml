@@ -42,6 +42,15 @@ jobs:
         uses: actions/cache@v4
         with: { path: "${{ env.PUB }}/people", key: "utb3-people-${{ hashFiles('src/videos/under-the-bed-three/cloud/people*') }}" }
       - if: steps.b.outputs.cache-hit != 'true'
+        id: d
+        uses: actions/cache/restore@v4
+        with: { path: dl, key: utb3-dl-blender523 }
+      - if: steps.b.outputs.cache-hit != 'true' && steps.d.outputs.cache-hit != 'true'
+        run: bash src/videos/under-the-bed-three/cloud/people.sh fetch
+      - if: steps.b.outputs.cache-hit != 'true' && steps.d.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: dl, key: utb3-dl-blender523 }
+      - if: steps.b.outputs.cache-hit != 'true'
         run: bash src/videos/under-the-bed-three/cloud/people.sh
       - if: always() && steps.b.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4

@@ -227,7 +227,7 @@ def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=
             else: q = math.radians(18 * math.cos(2 * math.pi * (p + o))) if walk else .03; P.point(r, f"upperarm01.{s}", (k * .13, -math.sin(q), -math.cos(q))); P.point(r, f"lowerarm01.{s}", (k * .04, -math.sin(q + .22), -math.cos(q + .22)))
         r.location = (0, 0, 0); floor0(r, objs); ex = []
         if cop:
-            v, n, uv, t = vest(shirt, ok, keep); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
+            level([shirt], 0); bpy.context.view_layer.update(); v, n, uv, t = vest(shirt, ok, keep); level([shirt], sub); bpy.context.view_layer.update(); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
             for nm, (cv, ct) in zip(("cap", "visor"), parts): w = (cv @ M[:3, :3].T + M[:3, 3]).astype(np.float32); tt = tris(ct); nn = normals(w, tt); ex.append((nm, w, nn.astype(np.float32), cv[:, :2].astype(np.float32), tt))
             if f == 0: As.meta["cap"] = M.tolist()
         As.frame(objs, ex)
