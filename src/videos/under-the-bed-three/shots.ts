@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { mulberry, surf, type Shot, type V3 } from "./engine";
 import { clamp, drape, ease, cover, grid, lerp, mix, noise, person, plain, rad, Set3, surface, tex, V, wear, wobble, type Person } from "./kit";
-import { floorLamp, DUR, MOON, SCREEN, SODIUM, TUNG, WARM, bedding, bedroom, breath, clutter, doorSet, eyes, grass, hedge, knife, letters, lyingMan, mats, phone, place, shot, strobe, vestTexture, wallDoor, type Mats, type ShotName } from "./parts";
+import { floorLamp, DUR, MOON, SODIUM, TUNG, WARM, bedding, bedroom, breath, clutter, doorSet, eyes, grass, hedge, knife, letters, lyingMan, mats, phone, place, shot, strobe, vestTexture, wallDoor, type Mats, type ShotName } from "./parts";
 
 const herArm = async (S: Set3, sh: V3) => { const a = await person("her_reach"); a.group.position.set(...sh); S.add(a.group); return a; };
 
@@ -85,8 +85,8 @@ const sit = async (): Promise<Shot> => {
 
 // ---------- she knows ----------
 const talk = async (): Promise<Shot> => {
-  const S = new Set3(), M = await mats(), b = await bedroom(S, M, 0.12); bedding(S, b.linen); await lyingMan(S, [1.42, 0.78, 0]); await S.model("ClassicNightstand_01", [-1.34, 1.1, 0], Math.PI / 2, 0.8); await S.model("alarm_clock_01", [-1.32, 1.1, 0.56], 1.9); S.area([0.9, -0.75, 2.55], 0.7, 17, MOON, [0, 0.35, 0.6]); S.area([-1.35, 0.95, 1.15], 0.16, 4, [1, 0.66, 0.36], [-0.4, 0.6, 0.7]); S.box([3, 0.02, 0.55], [0, 1.47, 0.29], plain([0.004, 0.004, 0.004], 1), 0); S.box([2, 0.004, 0.16], [0, 0.02, 0.45], plain([0.006, 0.006, 0.007], 1), 0);
-  return shot(S, { exposure: 0.75, probe: [0, -0.8, 1], vpls: 72, view: eyes({ pos: (t) => mix([0.12, -1.85, 1.22], [0.08, -1.7, 1.5], ease(t, 0, 3)), look: (t) => mix([0.05, 0, 0.6], [0.1, 0, 0.34], ease(t, 0.8, 3.8)), lens: (t) => 25 + 6 * ease(t, 0.6, 4.2), roll: -1.5, amp: 0.9, seed: 55 }) });
+  const S = new Set3(), M = await mats(), b = await bedroom(S, M, 0.12); bedding(S, b.linen); await lyingMan(S, [1.42, 0.78, 0]); await S.model("ClassicNightstand_01", [-1.34, 1.1, 0], Math.PI / 2, 0.8); await S.model("alarm_clock_01", [-1.32, 1.1, 0.56], 1.9); S.area([0.9, -0.75, 2.55], 0.7, 15, [0.66, 0.78, 1], [0, 0.35, 0.6]); S.area([-1.35, 0.95, 1.15], 0.16, 4, [1, 0.66, 0.36], [-0.4, 0.6, 0.7]); S.box([3, 0.02, 0.55], [0, 1.47, 0.29], plain([0.004, 0.004, 0.004], 1), 0); S.box([2, 0.004, 0.16], [0, 0.02, 0.45], plain([0.006, 0.006, 0.007], 1), 0);
+  return shot(S, { exposure: 0.4, probe: [0, -0.8, 1], vpls: 72, view: eyes({ pos: (t) => mix([0.12, -1.85, 1.22], [0.08, -1.7, 1.5], ease(t, 0, 3)), look: (t) => mix([0.05, 0, 0.6], [0.1, 0, 0.34], ease(t, 0.8, 3.8)), lens: (t) => 25 + 6 * ease(t, 0.6, 4.2), roll: -1.5, amp: 0.9, seed: 55 }) });
 };
 const walk = async (): Promise<Shot> => {
   const S = new Set3(), M = await mats(), T = await surface("long_white_tiles", 0.9, { bump: 0.7, world: true }); S.box([6, 9, 0.02], [0, 1.6, -0.01], M.floor, 0); wallDoor(S, M, 2.7, -2.6, 1.5, 0.45); doorSet(S, M, { loc: [0.45, 2.7, 0], open: 84 }); S.box([0.1, 5, 2.6], [1.55, 0.3, 1.3], M.wall, 0); S.box([0.1, 9, 2.6], [-2.6, 1.6, 1.3], M.wall, 0); S.box([6, 9, 0.1], [0, 1.6, 2.65], M.ceil, 0);
