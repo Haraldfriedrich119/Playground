@@ -1,6 +1,6 @@
 name: motionshorts three.js film
 # under-the-bed in Three.js on CPU runners (software WebGL). Manual only, started by src/videos/under-the-bed-three/cloud/pg.sh.
-#   args: "people" | "stills <shot@sec,…> <pictures per frame> <size> [jobs]" | "film <parts> <pictures per frame> <size> [part,part]"
+#   args: "people" | "stills <shot@sec,…> <pictures per frame> <size> [jobs]" | "pt <shot@sec,…> <paths per pixel> <size>" | "film <parts> <pictures per frame> <size> [part,part]"
 on:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ jobs:
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os
           a = os.environ["ARGS"].split(); m = []
-          if a[0] == "stills": s = a[1].split(","); n = min(len(s), int(a[4]) if len(a) > 4 else 6); m = [dict(i=i, mode="stills", s=",".join(s[i::n])) for i in range(n)]
+          if a[0] in ("stills", "pt"): s = a[1].split(","); n = min(len(s), int(a[4]) if len(a) > 4 else 6); m = [dict(i=i, mode=a[0], s=",".join(s[i::n])) for i in range(n)]
           if a[0] == "film": n = int(a[1]); m = [dict(i=i, mode="film", s=f"{i}/{n}") for i in (map(int, a[4].split(",")) if len(a) > 4 else range(n))]
           print("m=" + json.dumps(m))
           P
@@ -62,6 +62,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci --no-audit --no-fund --loglevel=error; npx remotion browser ensure 2>&1 | tail -1
+      - if: matrix.m.mode == 'pt'
+        run: npm i --no-save --no-audit --no-fund --legacy-peer-deps three-gpu-pathtracer@0.0.24 three-mesh-bvh@0.9.1 xatlas-web@0.1.0
       - env: { S: "${{ matrix.m.s }}", MODE: "${{ matrix.m.mode }}" }
         run: set -- $ARGS; node src/videos/under-the-bed-three/cloud/render.mjs "$MODE" "$S" "$3" "$4" "$PWD/out/r"
       - if: always()

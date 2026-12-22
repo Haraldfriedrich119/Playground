@@ -188,8 +188,9 @@ def vest_mask(shirt):
     """faces of the shirt that a stab vest covers: torso without sleeves, from the belt to the collar"""
     me = shirt.data; g = {x.index: x.name for x in shirt.vertex_groups}; arm = np.array([sum(q.weight for q in v.groups if any(k in g[q.group] for k in ("arm0", "wrist", "finger"))) for v in me.vertices]); z = np.array([(shirt.matrix_world @ v.co).z for v in me.vertices]); H = z.max()
     ok = (arm < .32) & (z > H - .52) & (z < H - .045); return ok
-def vest(shirt, ok, off=.020):
-    co, no, t, lv, uv = grab(shirt); f = lv[t].reshape(-1, 3); f = f[ok[f].all(1)]
+def vest(shirt, ok, keep, off=.020):
+    """keep = dict that holds the triangles of the first frame: Blender splits quads differently from pose to pose"""
+    co, no, t, lv, uv = grab(shirt); f = lv[t].reshape(-1, 3); f = keep.setdefault("f", f[ok[f].all(1)])
     n = normals(co.astype(np.float64), f.reshape(-1)); s = n.copy()
     for _ in range(6):   # a stiff vest has no wrinkles
         acc = np.zeros_like(s); cnt = np.zeros(len(s))
@@ -211,7 +212,7 @@ COP = dict(age=.55, muscle=.6, weight=.55, height=.62, skin="middleage_caucasian
 def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=0., sub=0, bones=None):
     b, r = P.human("fig", **who); As = Asset(name); objs = meshes("fig"); subdiv(objs, sub); level(objs, sub); shirt = next((o for o in objs if "casualsuit" in o.name), None); pb = r.pose.bones; ex = []
     if cop:
-        ok = vest_mask(shirt); body = grab(b)[0]; hd = pb["head"]; HM = (r.matrix_world @ hd.matrix).copy(); hv = body[body[:, 2] > body[:, 2].max() - .10]; top = body[:, 2].max(); cy = (hv[:, 1].min() + hv[:, 1].max()) / 2; O = Vector((0, cy, top - .062)); T = HM.inverted() @ Matrix.Translation(O) @ Matrix.Rotation(math.radians(4), 4, "X"); parts = cap(r, b, top)
+        ok = vest_mask(shirt); keep = {}; body = grab(b)[0]; hd = pb["head"]; HM = (r.matrix_world @ hd.matrix).copy(); hv = body[body[:, 2] > body[:, 2].max() - .10]; top = body[:, 2].max(); cy = (hv[:, 1].min() + hv[:, 1].max()) / 2; O = Vector((0, cy, top - .062)); T = HM.inverted() @ Matrix.Translation(O) @ Matrix.Rotation(math.radians(4), 4, "X"); parts = cap(r, b, top)
     if head: [P.bend(r, k, (1, 0, 0), head * w) for k, w in (("neck01", .3), ("neck02", .3), ("head", .4))]
     for k, ax, w in (bones or ()): P.bend(r, k, ax, w)
     b0 = {p.name: p.matrix_basis.copy() for p in pb}
@@ -226,7 +227,7 @@ def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=
             else: q = math.radians(18 * math.cos(2 * math.pi * (p + o))) if walk else .03; P.point(r, f"upperarm01.{s}", (k * .13, -math.sin(q), -math.cos(q))); P.point(r, f"lowerarm01.{s}", (k * .04, -math.sin(q + .22), -math.cos(q + .22)))
         r.location = (0, 0, 0); floor0(r, objs); ex = []
         if cop:
-            v, n, uv, t = vest(shirt, ok); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
+            v, n, uv, t = vest(shirt, ok, keep); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
             for nm, (cv, ct) in zip(("cap", "visor"), parts): w = (cv @ M[:3, :3].T + M[:3, 3]).astype(np.float32); tt = tris(ct); nn = normals(w, tt); ex.append((nm, w, nn.astype(np.float32), cv[:, :2].astype(np.float32), tt))
             if f == 0: As.meta["cap"] = M.tolist()
         As.frame(objs, ex)

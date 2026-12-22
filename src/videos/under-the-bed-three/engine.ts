@@ -33,7 +33,7 @@ const DUMMY = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255,
 export const surf = (s: Surf): THREE.ShaderMaterial => {
   const d: Record<string, number | string> = {};
   if (s.map) d.USE_MAP_ = 1; if (s.normalMap) d.USE_NOR_ = 1; if (s.roughMap) d.USE_ROUGH_ = 1; if (s.armMap) d.USE_ARM_ = 1; if (s.aoMap) d.USE_AO_ = 1; if (s.emissiveMap) d.USE_EMAP_ = 1;
-  if (s.alphaTest) d.USE_ATEST_ = 1; if (s.sss) d.SSS_ = 1; if (s.trans) d.TRANS_ = 1; if (s.triplanar) d.TRIPLANAR_ = 1; if (s.dust) d.DUST_ = 1; if (s.detail) d.DETAIL_ = 1; if (s.world) d.WORLD_ = 1; if (s.sheen) d.SHEEN_ = 1; if (s.folds) d.FOLDS_ = 1; if (s.mode) d.MODE_ = s.mode;
+  if (s.alphaTest) d.USE_ATEST_ = 1; if (s.sss) d.SSS_ = 1; if (s.trans) d.TRANS_ = 1; if (s.triplanar) d.TRIPLANAR_ = 1; if (s.dust) d.DUST_ = 1; if (s.detail) d.DETAIL_ = 1; if (s.world) d.WORLD_ = 1; if (s.sheen) d.SHEEN_ = 1; if (s.folds) d.FOLDS_ = 1; if (s.mode) d.MODE_ = s.mode; if (s.clearcoat) d.CLEAR_ = 1;
   const m = new THREE.ShaderMaterial({
     vertexShader: MAIN_VERT, fragmentShader: MAIN_FRAG, glslVersion: THREE.GLSL3, side: s.side ?? THREE.DoubleSide, defines: d,
     uniforms: {

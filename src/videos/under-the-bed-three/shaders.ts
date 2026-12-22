@@ -50,7 +50,7 @@ out vec4 o;
 void main(){
   ${ALPHA}
   #if defined(MODE_) && MODE_ == 2
-  if (vP.z > uS.x) discard;
+  if (vP.z > uS.x || vP.z < uS.y) discard;
   #endif
   o = vec4(distance(vP, cameraPosition), 0., 0., 1.);
 }`;
@@ -121,7 +121,7 @@ void main(){
   #endif
   if (uR.z > 0.) { float k = uR.z * smoothstep(.42, .58, fbm(vP * 1.7)); rough = mix(rough, .09, k); alb *= 1. - .45 * k; N = normalize(mix(N, Ns, k * .9)); }
   #if defined(MODE_) && MODE_ == 2
-  if (vP.z > uS.x) discard;
+  if (vP.z > uS.x || vP.z < uS.y) discard;
   #endif
   if (dot(N, V) < .02) N = normalize(N + V * (.02 - dot(N, V)));
   rough = clamp(rough, .035, 1.); float nv = max(dot(N, V), .02), a = rough * rough, a2 = max(a * a, 1e-5); vec3 F0 = mix(vec3(.08 * uR.y), alb, metal), dif = alb * (1. - metal); vec3 col = vec3(0.), spc = vec3(0.);
