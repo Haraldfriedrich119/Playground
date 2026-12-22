@@ -73,7 +73,7 @@ jobs:
       - run: npm ci --no-audit --no-fund --loglevel=error; npx remotion browser ensure 2>&1 | tail -1
       - if: matrix.m.mode == 'pt'
         run: npm i --no-save --no-audit --no-fund --legacy-peer-deps three-gpu-pathtracer@0.0.24 three-mesh-bvh@0.9.1 xatlas-web@0.1.0
-      - env: { PROF: "${{ matrix.m.i == 0 && matrix.m.mode == 'stills' && 0 || 0 }}", S: "${{ matrix.m.s }}", MODE: "${{ matrix.m.mode }}" }
+      - env: { PROF: "${{ matrix.m.i < 5 && matrix.m.mode == 'stills' && 1 || 0 }}", S: "${{ matrix.m.s }}", MODE: "${{ matrix.m.mode }}" }
         run: set -- $ARGS; node src/videos/under-the-bed-three/cloud/render.mjs "$MODE" "$S" "$3" "$4" "$PWD/out/r"
       - if: always()
         uses: actions/upload-artifact@v4

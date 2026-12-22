@@ -63,7 +63,7 @@ const gltf = async (name: string, o: Surf & { only?: string }) => {
   const out = new THREE.Group(), turn = new THREE.Group(); turn.rotation.x = Math.PI / 2; out.add(turn);
   for (const [k, gs] of groups) {
     const s = k as THREE.MeshStandardMaterial; for (const t of [s.map, s.normalMap, s.roughnessMap]) if (t) { t.anisotropy = 4; } if (s.map && !s.map.userData.avg) s.map.userData.avg = average(s.map.image as CanvasImageSource);
-    const glass = /glass/i.test(s.name), clear = glass || s.transparent || (s as THREE.MeshPhysicalMaterial).transmission > 0; turn.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], surf({ map: s.map, normalMap: s.normalMap, armMap: s.roughnessMap, color: [s.color.r, s.color.g, s.color.b], rough: 1, metal: s.metalnessMap ? 1 : s.metalness, bump: 1, alphaTest: s.alphaTest > 0 || (s.transparent && !!s.map), ...(clear && (glass || !s.map) ? { map: null, armMap: null, normalMap: null, alphaTest: false, metal: 0, color: [0.02, 0.02, 0.02] as V3, alpha: 0.10, rough: 0.05, cast: false } : {}), ...(/cardboard/.test(name) ? { sat: 0.5, color: [0.92, 0.88, 0.84] as V3 } : {}), ...so })));
+    const glass = /glass/i.test(s.name), clear = glass || s.transparent || (s as THREE.MeshPhysicalMaterial).transmission > 0; turn.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], surf({ map: s.map, normalMap: s.normalMap, armMap: s.roughnessMap, color: [s.color.r, s.color.g, s.color.b], rough: 1, metal: s.metalnessMap ? 1 : s.metalness, bump: 1, alphaTest: s.alphaTest > 0 || (s.transparent && !!s.map), ...(clear && (glass || !s.map) ? { map: null, armMap: null, normalMap: null, alphaTest: false, metal: 0, color: [0.02, 0.02, 0.02] as V3, alpha: 0.10, rough: 0.05, cast: false } : {}), ...(/cardboard/.test(name) ? { sat: 0.72, color: [0.98, 0.90, 0.82] as V3 } : {}), ...so })));
   }
   return out;
 };
@@ -74,13 +74,13 @@ export const grid = (nx: number, ny: number, f: (u: number, v: number) => V3, uv
 };
 /** hanging edge of a sheet: folds that start at the mattress and open towards an uneven hem with a sewn seam */
 export const drape = (x0: number, x1: number, y: number, z0: number, z1: number, seed: number, depth = 0.02, nx = 420, nz = 70) => grid(nx, nz, (u, t) => {
-  const x = lerp(x0, x1, u), hem = z0 + 0.035 * noise(x * 1.7, seed, 0.3), z = lerp(z1, hem, t); const a = noise(x * 5 + seed, t * 0.5, 1.2) + 0.45 * noise(x * 13, t * 1.2, seed) + 0.16 * noise(x * 31, t * 2.4, seed + 3); const seam = t > 0.955 ? 0.0022 : 0; const cr = 0.0035 * noise(x * 40, t * 9, seed) + 0.006 * noise(x * 9 + t * 3, t * 5, seed + 5);
+  const x = lerp(x0, x1, u), hem = z0 + 0.035 * noise(x * 1.7, seed, 0.3), z = lerp(z1, hem, t); const a = noise(x * 5 + seed, t * 0.5, 1.2) + 0.45 * noise(x * 13, t * 1.2, seed) + 0.16 * noise(x * 31, t * 2.4, seed + 3); const seam = t > 0.955 ? 0.0022 : 0; const cr = 0.0010 * noise(x * 40, t * 9, seed) + 0.0035 * noise(x * 9 + t * 3, t * 5, seed + 5);
   return [x + 0.01 * noise(x * 4, t * 3, 5.1), y + depth * a * (0.2 + t) + cr - seam * Math.sign(depth), z];
 }, (u, t) => [(x1 - x0) * u, t * Math.abs(z1 - z0)]);
 /** slept-in blanket: long soft folds, small creases, rounded edges */
 export const cover = (x0: number, x1: number, y0: number, y1: number, z: number, seed = 2) => grid(260, 260, (u, w) => {
   const x = lerp(x0, x1, u), y = lerp(y0, y1, w), e = Math.min(u, 1 - u, w, 1 - w) * 14, r = Math.sqrt(Math.max(0, 1 - (1 - Math.min(1, e)) ** 2)), q = noise(x * 1.6, y * 1.6, seed); const h = Math.abs(noise(x * 2.6 + q, y * 4.5 + 2 * q, seed + 3)), h2 = Math.abs(noise(x * 7 + 2 * q, y * 6, seed + 7)), h3 = Math.abs(noise(x * 15 + 3 * q, y * 13 + q, seed + 11));
-  return [x, y, z + 0.055 * r + r * (0.055 * (1 - h * 2.2) + 0.014 * (1 - 2 * h2) + 0.006 * (1 - 2 * h3)) + 0.02 * q];
+  return [x, y, z + 0.055 * r + r * (0.050 * (1 - h * 2.0) + 0.008 * (1 - 2 * h2) + 0.0018 * (1 - 2 * h3)) + 0.02 * q];
 });
 export const pillow = (s: V3 = [0.62, 0.42, 0.17], seed = 5) => { const side = (sg: number) => grid(90, 90, (u, w) => { const a = 2 * u - 1, b = 2 * w - 1, e = Math.max(0, (1 - a * a) * (1 - b * b)) ** 0.42; const q = 0.1 * noise(a * 2.2, b * 2.2, seed + sg) + 0.05 * noise(a * 6, b * 6, sg + seed) + 0.09 * Math.max(0, 0.4 - e) * noise(a * 14, b * 14, seed); return [(sg * a * s[0]) / 2 * (1 - 0.06 * b * b), (b * s[1]) / 2 * (1 - 0.06 * a * a), (sg * s[2]) / 2 * e * (1 + q)]; }); return mergeGeometries([side(1), side(-1)]); };
 /** loose hairs and lint balls on a floor that nobody sweeps */

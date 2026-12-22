@@ -151,17 +151,19 @@ def legs(r, p, A=25., B=20.):
         P.point(r, f"upperleg01.{s}", (k * .04, -math.sin(a), -math.cos(a))); P.point(r, f"lowerleg01.{s}", (k * .01, -math.sin(b), -math.cos(b))); P.point(r, f"foot.{s}", (k * .12, -math.cos(f), -math.sin(f)))
 BODY = lambda r: [p.name for p in r.pose.bones if not any(x in p.name for x in ("head", "neck", "jaw", "eye", "oris", "orbi", "levator", "temporalis", "special", "risorius", "tongue"))]
 
+LIMB = lambda n: any(k in n for k in ("upperarm", "lowerarm", "wrist", "metacarpal", "finger", "upperleg", "lowerleg", "foot", "toe"))   # skin that no clothes cover
+
 def her_sit():
     """Her own body seen from her eyes: sits on the edge of the bed, faces +Y, hips above the origin."""
     b, r = P.human("legs", **HER, clothes=("female_casualsuit01",), eyes=False); A = Asset("her_sit")
     for s, k in (("L", 1), ("R", -1)):
         P.point(r, f"upperleg01.{s}", (k * .13, -.98, -.06)); P.point(r, f"lowerleg01.{s}", (k * .03, -.10 - .06 * k, -1)); P.point(r, f"foot.{s}", (k * .12, -.95, -.32)); P.point(r, f"upperarm01.{s}", (k * .16, .10, -1)); P.point(r, f"lowerarm01.{s}", (k * .10, -.75, -.55))
-    objs = meshes("legs"); level(objs, 1); subdiv(objs, 1); keep = [n for n in BODY(r) if n not in ARM and "shoulder01.R" not in n]; P.keep_only(objs, r, keep); r.rotation_euler.z = math.pi; bpy.context.view_layer.update()
+    objs = meshes("legs"); level(objs, 1); subdiv(objs, 1); keep = [n for n in BODY(r) if n not in ARM and "shoulder01.R" not in n]; P.keep_only([o for o in objs if o is not b], r, keep); P.keep_only([b], r, [n for n in keep if LIMB(n)]); r.rotation_euler.z = math.pi; bpy.context.view_layer.update()
     h = r.matrix_world @ r.pose.bones["upperleg01.L"].head; r.location = -Vector((0, h.y, h.z)); A.frame(objs); A.meta = dict(neck=list(r.matrix_world @ r.pose.bones["neck01"].head)); A.save()
 
 def her_walk(F=24):
     """One stride (two steps) seen from her own eyes; faces +Y, ground on z=0."""
-    b, r = P.human("legs", **HER, clothes=("female_casualsuit01",), eyes=False); A = Asset("her_walk"); objs = meshes("legs"); subdiv(objs, 1); level(objs, 1); P.keep_only(objs, r, BODY(r)); r.rotation_euler.z = math.pi; arm = {}
+    b, r = P.human("legs", **HER, clothes=("female_casualsuit01",), eyes=False); A = Asset("her_walk"); objs = meshes("legs"); subdiv(objs, 1); level(objs, 1); P.keep_only([o for o in objs if o is not b], r, BODY(r)); P.keep_only([b], r, [n for n in BODY(r) if LIMB(n)]); r.rotation_euler.z = math.pi; arm = {}
     for f in range(F):
         p = f / F; legs(r, p, 32, 27)
         for s, k, o in (("L", 1, .5), ("R", -1, 0.)):
@@ -227,9 +229,13 @@ def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=
         for s, k, o in (("L", 1, .5), ("R", -1, 0.)):
             if arms and s in arms: u, l = arms[s]; sw = .03 * math.cos(2 * math.pi * p); P.point(r, f"upperarm01.{s}", (k * u[0], u[1] + sw, u[2])); P.point(r, f"lowerarm01.{s}", (k * l[0], l[1] + sw, l[2]))
             else: q = math.radians(18 * math.cos(2 * math.pi * (p + o))) if walk else .03; P.point(r, f"upperarm01.{s}", (k * .13, -math.sin(q), -math.cos(q))); P.point(r, f"lowerarm01.{s}", (k * .04, -math.sin(q + .22), -math.cos(q + .22)))
-        for s, k in (("L", 1), ("R", -1)):   # relaxed fingers
-            for i in range(2, 6):
-                for j, w in ((1, 16), (2, 26), (3, 16)): P.bend(r, f"finger{i}-{j}.{s}", (0, 1, 0), k * (w + 3 * (i - 2)))
+        if f == 0:   # relaxed fingers: bent once, the same pose for every frame
+            for s, k in (("L", 1), ("R", -1)):
+                for i in range(2, 6):
+                    for j, w in ((1, 16), (2, 26), (3, 16)): P.bend(r, f"finger{i}-{j}.{s}", (0, 1, 0), k * (w + 3 * (i - 2)))
+            fing = {q.name: q.matrix_basis.copy() for q in pb if q.name.startswith("finger")}
+        else:
+            for n, q in fing.items(): pb[n].matrix_basis = q
         r.location = (0, 0, 0); floor0(r, objs); ex = []
         if cop:
             level([shirt], 0); bpy.context.view_layer.update(); v, n, uv, t = vest(shirt, ok, keep); level([shirt], sub); bpy.context.view_layer.update(); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
@@ -244,7 +250,7 @@ JOBS = dict(
     his_knife=lambda: fist("his_knife", (.25, -1.10, 1.36), (-.20, 1, .10), (1.,), HIM),
     her_mail=lambda: fist("her_mail", (.20, -4.4, 1.30), (-.55, 1, .16), (.55,), {**HER, "clothes": ("female_casualsuit01",)}, ua=(1., .9)),
     her_phone=lambda: fist("her_phone", (.25, .17, 1.45), (-.52, .66, .42), (.5, .12), {**HER, "clothes": ("female_casualsuit01",)}),
-    her_lock=lambda: fist("her_lock", (.25, -1.10, 1.30), (-.90, 1, -.10), (.62, .42), {**HER, "clothes": ("female_casualsuit01",)}, ua=(1., .6)),
+    her_lock=lambda: fist("her_lock", (.25, -1.10, 1.30), (-1.7, 1, -.16), (.62, .42), {**HER, "clothes": ("female_casualsuit01",)}, ua=(1., .6)),
     shade=lambda: figure("shade", {**HIM, "clothes": ("male_casualsuit01", "shoes04"), "hair": "short02"}, F=20, A=20, B=16),
     man_walk=lambda: figure("man_walk", {**HIM, "clothes": ("male_casualsuit01", "shoes04"), "hair": "short02"}, F=16, A=15, B=12, arms=dict(L=((.12, .42, -.9), (-.42, .42, -.80)), R=((.12, .42, -.9), (-.42, .42, -.80))), head=40),
     cop1=lambda: figure("cop1", COP, F=16, A=15, B=12, cop=True, arms=dict(L=((.12, .10, -.98), (.22, .02, -.60)))),

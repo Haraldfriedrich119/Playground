@@ -61,10 +61,14 @@ uniform mat4 uLm[${MAX_L + MAX_V}]; uniform vec4 uLp[${MAX_L + MAX_V}], uLd[${MA
 out vec4 o;
 
 /** 1 = lit; also returns how much material lies between lamp and point */
+vec3 gG; // flat normal of the triangle
 float shadow(int k, vec3 p, vec3 n, float d, float jit, out float thick){
-  thick = 0.; vec3 q = p + n * (.0012 + d * .0035); vec4 c = uLm[k] * vec4(q, 1.); if (c.w <= 0.) return 0.; vec2 u = c.xy / c.w * .5 + .5; if (u.x <= .002 || u.y <= .002 || u.x >= .998 || u.y >= .998) return 0.;
+  thick = 0.; vec3 q = p + n * (.0010 + d * .0012); vec4 c = uLm[k] * vec4(q, 1.); if (c.w <= 0.) return 0.; vec2 u = c.xy / c.w * .5 + .5; if (u.x <= .002 || u.y <= .002 || u.x >= .998 || u.y >= .998) return 0.;
   ivec2 sz = textureSize(uSh, 0); float px = uLt[k].z * float(sz.x); float a = rn(20u + uint(k)) * 6.2832, r = sqrt(rn(40u + uint(k))) * jit; vec2 t = u * px + r * vec2(cos(a), sin(a)); t = clamp(t, vec2(.5), vec2(px - .5));
-  float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r, D = distance(q, uLp[k].xyz); thick = max(0., D - z); return D < z + .0015 + D * .0025 ? 1. : 0.;
+  // how far away would this flat surface be, seen through exactly that shadow pixel? No speckles at grazing light, no leaks through gaps
+  vec2 nd = (floor(t) + .5) / px * 2. - 1.; vec3 r0 = vec3(uLm[k][0][0], uLm[k][1][0], uLm[k][2][0]), r1 = vec3(uLm[k][0][1], uLm[k][1][1], uLm[k][2][1]); vec3 rd = normalize(uLd[k].xyz + r0 * (nd.x / dot(r0, r0)) + r1 * (nd.y / dot(r1, r1)));
+  float D = distance(q, uLp[k].xyz), dn = dot(rd, gG), De = abs(dn) > 1e-3 ? dot(q - uLp[k].xyz, gG) / dn : D; if (!(De > D * .8 && De < D * 1.25)) De = D;
+  float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r; thick = max(0., De - z); return De < z + .0012 + D * .0018 ? 1. : 0.;
 }
 /** a lamp has no hard edge: it fades towards the rim of its picture */
 float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. ? 0. : 1. - smoothstep(.45, 1., length(c.xy) / c.w); }
@@ -72,7 +76,7 @@ float ggx(float nh, float a2){ float d = nh * nh * (a2 - 1.) + 1.; return a2 / (
 float vis(float nl, float nv, float a2){ return .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + 1e-5); }
 
 void main(){ // no discard here: with it the software GPU shades hidden surfaces too; the depth pass has already cut the holes
-  vec3 V = normalize(uEye - vP), G = cross(dFdx(vP), dFdy(vP)); float gl2 = dot(G, G); vec3 N = dot(vN, vN) > 1e-12 ? normalize(vN) : V; G = gl2 > 1e-24 ? G / sqrt(gl2) : N; if (dot(G, V) < 0.) G = -G; if (dot(N, G) < 0.) N = -N; vec3 Ns = N;
+  vec3 V = normalize(uEye - vP), G = cross(dFdx(vP), dFdy(vP)); float gl2 = dot(G, G); vec3 N = dot(vN, vN) > 1e-12 ? normalize(vN) : V; G = gl2 > 1e-24 ? G / sqrt(gl2) : N; if (dot(G, V) < 0.) G = -G; gG = G; if (dot(N, G) < 0.) N = -N; vec3 Ns = N;
   vec3 alb = uColor; float rough = uP.x, metal = uP.y, ao = 1.; vec3 tn = vec3(0., 0., 1.), T, B;
   #ifdef VCOL_
   alb *= vCol;
@@ -142,7 +146,7 @@ void main(){ // no discard here: with it the software GPU shades hidden surfaces
     if (k >= uNL) break; vec3 l = uLp[k].xyz - vP; float d = length(l); l /= d; float cl = dot(-l, uLd[k].xyz), nl = dot(N, l), th; if (cl <= 0. && smo < .01) continue;
     #ifdef SSS_
     float s = shadow(k, vP, Ns, d, 2.2, th); float nw = dot(normalize(mix(N, Ns, .65)), l); vec3 wr = vec3(.42, .20, .12) * uQ.x; vec3 e = clamp((vec3(nl, nl, nl) * vec3(.25, .6, .8) + nw * vec3(.75, .4, .2) + wr) / ((1. + wr) * (1. + wr)), 0., 1.);
-    vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * uLd[k].w * cone(k, vP); dL += E * e * mix(vec3(s), vec3(1.), exp(-th * vec3(260., 700., 1100.)) * uQ.x * .9); dL += E * exp(-(th + .002) * vec3(95., 330., 520.)) * uQ.x * .55 * max(0., .35 - nl) * (1. - s);
+    vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * uLd[k].w * cone(k, vP); dL += E * e * mix(vec3(s), vec3(1.), exp(-th * vec3(260., 700., 1100.)) * uQ.x * .9); dL += E * exp(-(th + .002) * vec3(95., 330., 520.)) * uQ.x * .30 * max(0., .35 - nl) * (1. - s);
     #else
     if (nl <= 0. && uQ.z <= 0.) { if (smo < .01) continue; }
     float s = shadow(k, vP, dot(Ns, l) > 0. ? Ns : -Ns, d, 1.6, th); vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * cone(k, vP); dL += E * max(0., nl) * s * uLd[k].w;

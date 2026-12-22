@@ -39,7 +39,7 @@ const door = async (): Promise<Shot> => {
   const arm = await person("his_knife"); S.add(arm.group); const c = V(...(arm.world("c") as V3)), ax = V(...(arm.world("ax") as V3)), k = await knife(S); const X = ax.clone().cross(V(0, 0, 1)).normalize(), Z = X.clone().cross(ax); k.matrixAutoUpdate = true; k.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, ax, Z).multiply(new THREE.Matrix4().makeRotationY(rad(25)))); const k0 = c.clone().addScaledVector(X, 0.009); k.position.copy(k0); k.updateMatrixWorld(true);
   const eye = V(0, -1.22, 1.6), mid = c.clone().addScaledVector(ax, 0.16), n = V(1, 0, 0).applyQuaternion(k.quaternion).normalize(), ref = mid.clone().sub(eye).normalize().reflect(n); const g0 = mid.clone().addScaledVector(ref, 0.7); const glint = S.area([g0.x, g0.y, g0.z], 0.12, 0.03, [0.7, 0.8, 1], [mid.x, mid.y, mid.z], { diff: 0, bounce: 0, spec: -1 }); void glint; const n1 = DUR.door;
   return shot(S, {
-    exposure: 0.7, probe: [0, -0.7, 1.2], vpls: 72, bloom: 0.10,
+    exposure: 0.95, probe: [0, -0.7, 1.2], vpls: 72, bloom: 0.10,
     update: (t) => { const lag = Math.sin(((t - 0.35) * 6.283) / 4.2); const o = V(wobble(t, 26, 0.004), 0.03 * ease(t, 0.2, n1), 0.006 * lag).add(V(0.05, -0.1, -0.62).multiplyScalar(1 - ease(t, 1.95, 3.1))); arm.group.position.copy(o); k.position.copy(k0).add(o); low.power = 110 * (1 + 0.1 * noise(t * 2.3, 3.3, 0.1)); },
     view: (t) => ({ pos: V(wobble(t, 21, 0.01), -1.22 + 0.05 * ease(t, 0.2, n1) + wobble(t, 22, 0.006), 1.6 + 0.005 * Math.sin((t * 6.283) / 4.2)), look: V(0.03 + wobble(t, 23, 0.016), 0, 0.74 + wobble(t, 24, 0.016)), lens: 21, roll: 1.5 + wobble(t, 25, 1.1), fstop: 5.6, focus: 1.35 }),
   });
@@ -99,7 +99,7 @@ const bathroom = async (S: Set3, M: Mats, gap = 0.03) => {
   const tw = await surface("rough_linen", 0.25, { color: [0.5, 0.62, 0.7], bump: 1.4, sheen: 1 }); const q = S.mesh(drape(0.62, 1.02, -0.2, 0.72, 1.42, 5, 0.02, 120, 60), tw); void q; S.cyl(0.008, 0.5, [0.82, -0.185, 1.43], M.brass, [0, Math.PI / 2, 0]); S.box([0.72, 0.44, 0.014], [0.08, -0.86, 0.007], tw, 0.006); await S.model("wicker_basket_01", [1, -0.4, 0], 0.4, 0.9); S.area([0.2, -1.9, 2.5], 0.5, 34, [1, 0.87, 0.7], [0, -0.8, 0]); return d;
 };
 const lock = async (): Promise<Shot> => {
-  const S = new Set3(), M = await mats(), d = await bathroom(S, M), a = await person("her_lock"); S.add(a.group); S.root.updateMatrixWorld(true); const c = V(...(a.world("c") as V3)), q = d.turn.getWorldPosition(new THREE.Vector3()), r0 = q.clone().add(V(0.022, -0.03, -0.012)).sub(c);
+  const S = new Set3(), M = await mats(), d = await bathroom(S, M), a = await person("her_lock"); S.add(a.group); for (const [k, m] of Object.entries(a.parts)) if (/suit/.test(k)) a.group.remove(m); S.root.updateMatrixWorld(true); const c = V(...(a.world("c") as V3)), q = d.turn.getWorldPosition(new THREE.Vector3()), r0 = q.clone().add(V(0.022, -0.03, -0.012)).sub(c);
   return shot(S, { exposure: -0.3, probe: [0, -0.9, 1.2], vpls: 64, update: (t) => { const k = ease(t, 0.55, 0.85); d.turn.rotation.y = rad(88) * k; a.pose(ease(t, 1.05, 1.4)); a.group.position.copy(r0).add(V(0.05, -0.1, -0.05).multiplyScalar(1 - ease(t, -0.1, 0.4))).add(V(0.004, 0, -0.008).multiplyScalar(k)).add(V(0.06, -0.16, -0.12).multiplyScalar(ease(t, 1.15, 1.8))); }, view: eyes({ pos: () => [-0.1, -0.66, 1.4], look: () => [-0.27, 0, 0.97], lens: 27, roll: 2, amp: 0.7, seed: 40, fstop: 4 }) });
 };
 const bath = async (): Promise<Shot> => {
