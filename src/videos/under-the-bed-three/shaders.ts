@@ -57,7 +57,7 @@ void main(){
 
 export const MAIN_FRAG = COMMON + SURF_U + /* glsl */ `
 const float PI = 3.14159265;
-uniform mat4 uLm[${MAX_L + MAX_V}]; uniform vec4 uLp[${MAX_L + MAX_V}], uLd[${MAX_L + MAX_V}], uLc[${MAX_L + MAX_V}], uLt[${MAX_L + MAX_V}]; uniform vec4 uLx[${MAX_L}], uLy[${MAX_L}], uL0[${MAX_L}]; uniform int uNL, uNV; uniform sampler2D uSh; uniform float uShRes, uEnvOn; uniform samplerCube uEnv;
+uniform mat4 uLm[${MAX_L + MAX_V}]; uniform vec4 uLp[${MAX_L + MAX_V}], uLd[${MAX_L + MAX_V}], uLc[${MAX_L + MAX_V}], uLt[${MAX_L + MAX_V}]; uniform vec4 uLx[${MAX_L}], uLy[${MAX_L}], uL0[${MAX_L}], uLw[${MAX_L}]; uniform int uNL, uNV; uniform sampler2D uSh; uniform float uShRes, uEnvOn; uniform samplerCube uEnv;
 out vec4 o;
 
 /** 1 = lit; also returns how much material lies between lamp and point */
@@ -67,11 +67,11 @@ float shadow(int k, vec3 p, vec3 n, float d, float jit, out float thick){
   ivec2 sz = textureSize(uSh, 0); float px = uLt[k].z * float(sz.x); float a = rn(20u + uint(k)) * 6.2832, r = sqrt(rn(40u + uint(k))) * jit; vec2 t = u * px + r * vec2(cos(a), sin(a)); t = clamp(t, vec2(.5), vec2(px - .5));
   // how far away would this flat surface be, seen through exactly that shadow pixel? No speckles at grazing light, no leaks through gaps
   vec2 nd = (floor(t) + .5) / px * 2. - 1.; vec3 r0 = vec3(uLm[k][0][0], uLm[k][1][0], uLm[k][2][0]), r1 = vec3(uLm[k][0][1], uLm[k][1][1], uLm[k][2][1]); vec3 rd = normalize(uLd[k].xyz + r0 * (nd.x / dot(r0, r0)) + r1 * (nd.y / dot(r1, r1)));
-  float D = distance(q, uLp[k].xyz), dn = dot(rd, gG), De = abs(dn) > 1e-3 ? dot(q - uLp[k].xyz, gG) / dn : D; if (!(De > D * .8 && De < D * 1.25)) De = D;
+  float D = distance(q, uLp[k].xyz), dn = dot(rd, gG), De = abs(dn) > 1e-3 ? dot(q - uLp[k].xyz, gG) / dn : D; De = clamp(De, D * .955, D * 1.06);
   float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r; thick = max(0., De - z); return De < z + .0012 + D * .0018 ? 1. : 0.;
 }
 /** a lamp has no hard edge: it fades towards the rim of its picture */
-float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. ? 0. : 1. - smoothstep(.45, 1., length(c.xy) / c.w); }
+float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. || (p.y < uLw[k].x && p.z > uLw[k].y) ? 0. : 1. - smoothstep(.45, 1., length(c.xy) / c.w); }
 float ggx(float nh, float a2){ float d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
 float vis(float nl, float nv, float a2){ return .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + 1e-5); }
 

@@ -25,7 +25,7 @@ for f in glob.glob(sys.argv[1] + "/*.png"):
     im = Image.open(f); n = os.path.basename(f); srgb = not ("normal" in n or "_ao" in n)
     if n == "female_casualsuit01_diffuse.png":   # plain blue-grey shirt instead of the printed one: keep only its shading
         a = np.asarray(im.convert("RGB")).astype(np.float32); ao = np.asarray(Image.open(f.replace("diffuse", "ao")).convert("L").resize(im.size)).astype(np.float32) / 255 if os.path.exists(f.replace("diffuse", "ao")) else 1
-        H, W = a.shape[:2]; y, x = np.mgrid[0:H, 0:W]; m = (y < .43 * H) | ((x > .757 * W) & (y > .55 * H)); r = np.random.default_rng(1).normal(0, 3, (H, W)); c = np.array([78, 96, 104], np.float32)[None, None] * (.55 + .45 * np.asarray(ao))[..., None] + r[..., None]; a[m] = c[m]; im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+        H, W = a.shape[:2]; y, x = np.mgrid[0:H, 0:W]; m = (y < .43 * H) | ((x > .757 * W) & (y > .55 * H)); r = np.random.default_rng(1).normal(0, 3, (H, W)); c = np.array([62, 84, 112], np.float32)[None, None] * (.55 + .45 * np.asarray(ao))[..., None] + r[..., None]; a[m] = c[m]; im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
     im = im.convert("RGBA" if srgb and im.mode in ("RGBA", "LA", "P") else "RGB")
     if max(im.size) > 2048: im.thumbnail((2048, 2048), Image.LANCZOS)
     im.save(f[:-4] + (".webp" if srgb else ".jpg"), quality=92); os.remove(f)

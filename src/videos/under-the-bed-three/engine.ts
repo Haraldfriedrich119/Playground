@@ -9,7 +9,7 @@ export type V3 = [number, number, number];
 export interface Lamp {
   pos: THREE.Vector3; look?: THREE.Vector3; size: number; sizeY?: number; power: number; color: V3; up?: THREE.Vector3;
   /** moves / flickers: called for every sub-moment */
-  update?: (t: number, l: Lamp) => void; spec?: number; diff?: number; cone?: number; bounce?: number; peak?: number; moves?: boolean; res?: number; far?: number; disk?: boolean;
+  update?: (t: number, l: Lamp) => void; spec?: number; diff?: number; cone?: number; bounce?: number; peak?: number; moves?: boolean; /** closed door at y: on the near side only the light below height z gets through */ behind?: [number, number]; res?: number; far?: number; disk?: boolean;
 }
 export interface View { pos: V3 | THREE.Vector3; look: V3 | THREE.Vector3; lens: number; roll: number; fstop: number; focus: number }
 export interface Shot {
@@ -72,7 +72,7 @@ export class PovRenderer {
     const z3 = () => new THREE.Vector3(), z4 = () => new THREE.Vector4();
     this.U = {
       uLm: { value: Array.from({ length: MAX_L + MAX_V }, () => new THREE.Matrix4()) }, uLp: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLd: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLc: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLt: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uNL: { value: 0 }, uNV: { value: 0 },
-      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uSS: { value: ss }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
+      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uLw: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uSS: { value: ss }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
     };
     const quadMat = (frag: string, u: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending) => new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: frag, glslVersion: THREE.GLSL3, uniforms: u, depthTest: false, depthWrite: false, blending });
     this.add = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB; uniform float uClamp; uniform vec2 uOut, uPx, uJ; void main(){ vec2 k = uPx / uOut, q = vUv * uPx, i = floor(q - uJ), d = (q - i - .5 - uJ) / k; float w = exp(-dot(d, d) * .85) + 1e-5; vec3 b = texelFetch(uB, ivec2(clamp(i, vec2(0.), uPx - 1.)), 0).rgb; if (!(dot(b, vec3(1.)) < 1e9)) { b = vec3(0.); w = 0.; } b = min(max(b, vec3(0.)), vec3(uClamp)); /* an invalid number must not become white */ vec4 a = texture(uA, vUv); o = vec4(a.rgb + b * w, a.a + w); }", { uA: { value: null }, uB: { value: null }, uClamp: { value: 60 }, uOut: { value: new THREE.Vector2(w, h) }, uPx: { value: new THREE.Vector2(this.pw, this.ph) }, uJ: { value: new THREE.Vector2() } });
@@ -152,7 +152,7 @@ export class PovRenderer {
     const thick = ms.filter((m) => m.userData.noVpl && m.visible); const p4 = U.uLp.value as THREE.Vector4[], d4 = U.uLd.value as THREE.Vector4[], c4 = U.uLc.value as THREE.Vector4[];
     L.forEach((l, k) => {
       const a = (hal(i + 1, 2) + hal(k + 1, 5)) % 1, b = (hal(i + 1, 3) + hal(k + 1, 7)) % 1; const p = this.lampPoint(l, a, b), { x, y, z } = this.basis(l); (U.uLx.value as THREE.Vector4[])[k].set(x.x, x.y, x.z, l.size / 2); (U.uLy.value as THREE.Vector4[])[k].set(y.x, y.y, y.z, (l.sizeY ?? l.size) / 2); (U.uL0.value as THREE.Vector4[])[k].set(l.pos.x, l.pos.y, l.pos.z, 0); this.shadowMap(k, p, z, l.cone ?? 140, l.far ?? 30, l.res ?? this.res);
-      p4[k].set(p.x, p.y, p.z, l.spec ?? 1); d4[k].set(z.x, z.y, z.z, l.diff ?? 1); const e = l.power / Math.PI; c4[k].set(l.color[0] * e, l.color[1] * e, l.color[2] * e, l.far ?? 30);
+      p4[k].set(p.x, p.y, p.z, l.spec ?? 1); d4[k].set(z.x, z.y, z.z, l.diff ?? 1); (U.uLw.value as THREE.Vector4[])[k].set(l.behind?.[0] ?? -1e4, l.behind?.[1] ?? 1e4, 0, 0); const e = l.power / Math.PI; c4[k].set(l.color[0] * e, l.color[1] * e, l.color[2] * e, l.far ?? 30);
     });
     thick.forEach((m) => { m.visible = false; }); const lod = ms.filter((m) => m.geometry.userData.lod); lod.forEach((m) => { m.userData.ix = m.geometry.index; m.geometry.setIndex(m.geometry.userData.lod); }); let q = 0; if (vp.length) for (let j = 0; j < perPass; j++) {
       const v = vp[(i * perPass + j) % vp.length], k = MAX_L + q, l = s.lamps[v.lamp]; if (l.power <= 1e-5) continue; const p = v.p.clone().addScaledVector(v.n, 0.012); this.shadowMap(k, p, v.n, 152, 30, Math.min(this.res, 512));
