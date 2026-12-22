@@ -71,7 +71,7 @@ export class PovRenderer {
     const z3 = () => new THREE.Vector3(), z4 = () => new THREE.Vector4();
     this.U = {
       uLm: { value: Array.from({ length: MAX_L + MAX_V }, () => new THREE.Matrix4()) }, uLp: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLd: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLc: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLt: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uNL: { value: 0 }, uNV: { value: 0 },
-      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
+      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
     };
     const quadMat = (frag: string, u: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending) => new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: frag, glslVersion: THREE.GLSL3, uniforms: u, depthTest: false, depthWrite: false, blending });
     this.add = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB; uniform float uClamp; void main(){ vec3 b = texture(uB, vUv).rgb; b = min(max(b, vec3(0.)), vec3(uClamp)); if (any(isnan(b))) b = vec3(0.); o = vec4(texture(uA, vUv).rgb + b, 1.); }", { uA: { value: null }, uB: { value: null }, uClamp: { value: 60 } });
@@ -175,6 +175,13 @@ export class PovRenderer {
     const ms = this.meshes(), keep = ms.map((m) => m.material as THREE.ShaderMaterial); ms.forEach((m, i) => { m.material = this.depthOf(keep[i]); }); this.gl.render(this.scene, c);
     ms.forEach((m, i) => { m.material = keep[i]; keep[i].depthFunc = THREE.EqualDepth; keep[i].depthWrite = false; }); this.gl.render(this.scene, c); keep.forEach((k) => { k.depthFunc = THREE.LessEqualDepth; k.depthWrite = true; });
   }
+  /** what does shading cost? every variant switches one part off (3 pictures each) */
+  bench(time: number) {
+    const s = this.shot!, ms = this.meshes().map((m) => m.material as THREE.ShaderMaterial), out: Record<string, number> = {}, n = 3; this.profile = true; const run = (k: string, on: () => void, zero = false) => { on(); this.nol = zero; const N = this.samples; this.samples = 1; this.render(time, 0, 24); this.samples = n; this.prof = {}; this.render(time, 0, 24); this.samples = N; out[k] = Math.round((this.prof.picture ?? 0) / n); this.nol = false; };
+    const defs = ms.map((m) => ({ ...m.defines })), rs = ms.map((m) => m.uniforms.uR.value.clone()); const dx = (ks: string[]) => ms.forEach((m) => { for (const k of ks) delete m.defines[k]; m.needsUpdate = true; }); void s;
+    run("all", () => {}); run("no lights", () => {}, true); run("no env", () => { this.U.uEnvOn.value = 0; }); run("+ no aniso", () => { for (const m of ms) for (const u of Object.values(m.uniforms)) { const t = u.value as THREE.Texture; if (t?.isTexture && t.anisotropy > 1) { t.anisotropy = 1; t.needsUpdate = true; } } }); run("+ no noise", () => { dx(["DUST_", "FOLDS_"]); ms.forEach((m) => m.uniforms.uR.value.set(0, 0.5, 0, 0)); }); run("+ no detail", () => dx(["DETAIL_"])); run("+ no normal map", () => dx(["USE_NOR_"])); run("+ no lights either", () => {}, true); void defs; void rs; return out;
+  }
+  private nol = false;
   /** @returns ms */
   render(time: number, frame: number, fps: number) {
     const T0 = performance.now(), s = this.shot!, gl = this.gl, N = this.samples, sh = (s.shutter ?? 0.5) / fps; gl.info.reset();
@@ -192,7 +199,7 @@ export class PovRenderer {
       const jx = ((hal(i + 1, 2) - 0.5) * 1.3 * 2 * hw) / this.w, jy = ((hal(i + 1, 3) - 0.5) * 1.3 * 2 * hh) / this.h;
       c.position.copy(P).addScaledVector(X, lx).addScaledVector(Y, ly); c.matrixAutoUpdate = false; c.matrix.makeBasis(X, Y, z.clone().negate()).setPosition(c.position); c.matrixWorld.copy(c.matrix); c.matrixWorldNeedsUpdate = false; c.matrixWorldInverse.copy(c.matrixWorld).invert();
       c.projectionMatrix.makePerspective(-hw - lx * k + jx, hw - lx * k + jx, hh - ly * k + jy, -hh - ly * k + jy, c.near, c.far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-      this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); this.primary(c); this.tick("picture");
+      this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); if (this.nol) { this.U.uNL.value = 0; this.U.uNV.value = 0; } this.primary(c); this.tick("picture");
       this.add.uniforms.uA.value = this.accum[A].texture; this.add.uniforms.uB.value = this.pass.texture; this.full(this.add, this.accum[1 - A]); A = 1 - A;
     }
     const b = this.blur.uniforms; this.resolve(A, N); let src: THREE.Texture = this.sharp.texture; for (let k = 0; k < 5; k++) { const a = this.bl[k * 2], d = this.bl[k * 2 + 1]; b.uA.value = src; b.uDir.value.set(1 / a.width, 0); this.full(this.blur, a); b.uA.value = a.texture; b.uDir.value.set(0, 1 / a.height); this.full(this.blur, d); src = d.texture; }

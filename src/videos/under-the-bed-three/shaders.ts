@@ -31,7 +31,7 @@ float vnoise(vec3 p){ vec3 f = fract(p), i = floor(p); f = f * f * (3. - 2. * f)
 float fbm(vec3 p){ return .5 * vnoise(p) + .25 * vnoise(p * 2.03 + 7.) + .15 * vnoise(p * 4.1 + 3.) + .1 * vnoise(p * 8.3 + 1.); }
 `;
 const SURF_U = /* glsl */ `
-uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uSat, uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
+uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uEnvMax, uSat, uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
 in vec3 vP, vN, vO, vON; in vec2 vT; flat in mat3 vM;
 #ifdef VCOL_
 in vec3 vCol;
@@ -179,7 +179,8 @@ void main(){
   { float f = pow(1. - nv, 3.); dL *= 1. + uQ.y * f * 1.6; }
   #endif
   col = dif * dL + spc;
-  if (uEnvOn > .5) { vec3 q = R, A = (uBoxA - vP) / q, C = (uBoxB - vP) / q, M = max(A, C); float t = max(.05, min(M.x, min(M.y, M.z))); vec3 dr = vP + q * t - uProbe; vec3 ev = textureLod(uEnv, dr, 1. + 4. * rough).rgb; float loc = dot(ind, vec3(.33)) ; col += Fr * ev * mix(1., .5, rough) * ao * (metal > .5 ? 1. : clamp(.15 + loc / (loc + .02), 0., 1.)); }
+  if (uEnvOn > .5) { // small bright gaps in the probe picture would sparkle
+    vec3 q = R, A = (uBoxA - vP) / q, C = (uBoxB - vP) / q, M = max(A, C); float t = max(.05, min(M.x, min(M.y, M.z))); vec3 dr = vP + q * t - uProbe; vec3 ev = textureLod(uEnv, dr, 1. + 4. * rough).rgb; ev = min(ev, vec3(uEnvMax)); float loc = dot(ind, vec3(.33)) ; col += Fr * ev * mix(1., .5, rough) * ao * (metal > .5 ? 1. : clamp(.15 + loc / (loc + .02), 0., 1.)); }
   #ifdef USE_EMAP_
   col += uEmi * texture(uEmap, vT).rgb;
   #else

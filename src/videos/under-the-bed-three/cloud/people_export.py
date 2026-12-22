@@ -27,7 +27,9 @@ def textures(o):
             for n in nt.nodes:
                 if n.type == "GROUP" and n.node_tree: st.append(n.node_tree)
                 if n.type == "TEX_IMAGE" and n.image and n.image.filepath:
-                    f = bpy.path.abspath(n.image.filepath); b = os.path.basename(f); k = "normal" if "normal" in b else "ao" if "_ao" in b else "diffuse"
+                    f = bpy.path.abspath(n.image.filepath); b = os.path.basename(f)
+                    if b.startswith("sss") or any(x in b for x in ("_spec", "_bump", "_rough", "_mask")): continue   # helper maps, not the colour
+                    k = "normal" if "normal" in b else "ao" if "_ao" in b else "diffuse"
                     if os.path.exists(f): t[k] = b; shutil.copy(f, f"{OUT}/tex/{b}")
     return t
 
