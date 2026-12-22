@@ -1,0 +1,63 @@
+name: motionshorts three.js film
+# under-the-bed in Three.js on CPU runners (software WebGL). Manual only, started by src/videos/under-the-bed-three/cloud/pg.sh.
+#   args: "people" | "stills <shot@sec,…> <pictures per frame> <size> [jobs]" | "film <parts> <pictures per frame> <size> [part,part]"
+on:
+  workflow_dispatch:
+    inputs:
+      slug: { description: "unused", default: "under-the-bed-three" }
+      args: { description: "see above", default: "people" }
+      ref: { description: "unused", default: "" }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { ARGS: "${{ inputs.args }}", PUB: public/under-the-bed-three }
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs: { m: "${{ steps.p.outputs.m }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: p
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json, os
+          a = os.environ["ARGS"].split(); m = []
+          if a[0] == "stills": s = a[1].split(","); n = min(len(s), int(a[4]) if len(a) > 4 else 6); m = [dict(i=i, mode="stills", s=",".join(s[i::n])) for i in range(n)]
+          if a[0] == "film": n = int(a[1]); m = [dict(i=i, mode="film", s=f"{i}/{n}") for i in (map(int, a[4].split(",")) if len(a) > 4 else range(n))]
+          print("m=" + json.dumps(m))
+          P
+      - id: a
+        uses: actions/cache@v4
+        with: { path: "${{ env.PUB }}/ph", key: "utb3-ph-${{ hashFiles('src/videos/under-the-bed-three/cloud/ph.sh') }}" }
+      - if: steps.a.outputs.cache-hit != 'true'
+        run: bash src/videos/under-the-bed-three/cloud/ph.sh
+      - id: b
+        uses: actions/cache@v4
+        with: { path: "${{ env.PUB }}/people", key: "utb3-people-${{ hashFiles('src/videos/under-the-bed-three/cloud/people*') }}" }
+      - if: steps.b.outputs.cache-hit != 'true'
+        run: bash src/videos/under-the-bed-three/cloud/people.sh
+      - if: steps.b.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: people-log, path: people.log, retention-days: 5 }
+  render:
+    needs: assets
+    if: needs.assets.outputs.m != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy: { fail-fast: false, max-parallel: 20, matrix: { m: "${{ fromJSON(needs.assets.outputs.m) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: "${{ env.PUB }}/ph", key: "utb3-ph-${{ hashFiles('src/videos/under-the-bed-three/cloud/ph.sh') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "${{ env.PUB }}/people", key: "utb3-people-${{ hashFiles('src/videos/under-the-bed-three/cloud/people*') }}", fail-on-cache-miss: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --no-audit --no-fund --loglevel=error; npx remotion browser ensure 2>&1 | tail -1
+      - env: { S: "${{ matrix.m.s }}", MODE: "${{ matrix.m.mode }}" }
+        run: set -- $ARGS; node src/videos/under-the-bed-three/cloud/render.mjs "$MODE" "$S" "$3" "$4" "$PWD/out/r"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "r-${{ matrix.m.i }}", path: out/r, retention-days: 5, compression-level: 0, if-no-files-found: ignore }
