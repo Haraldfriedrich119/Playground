@@ -66,12 +66,13 @@ float shadow(int k, vec3 p, vec3 n, float d, float jit, out float thick){
   ivec2 sz = textureSize(uSh, 0); float px = uLt[k].z * float(sz.x); float a = rn(20u + uint(k)) * 6.2832, r = sqrt(rn(40u + uint(k))) * jit; vec2 t = u * px + r * vec2(cos(a), sin(a)); t = clamp(t, vec2(.5), vec2(px - .5));
   float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r, D = distance(q, uLp[k].xyz); thick = max(0., D - z); return D < z + .0015 + D * .0025 ? 1. : 0.;
 }
+/** a lamp has no hard edge: it fades towards the rim of its picture */
+float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. ? 0. : 1. - smoothstep(.45, 1., length(c.xy) / c.w); }
 float ggx(float nh, float a2){ float d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
 float vis(float nl, float nv, float a2){ return .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + 1e-5); }
 
-void main(){
-  ${ALPHA}
-  vec3 V = normalize(uEye - vP), G = cross(dFdx(vP), dFdy(vP)); G = normalize(G); if (dot(G, V) < 0.) G = -G; vec3 N = normalize(vN); if (dot(N, G) < 0.) N = -N; vec3 Ns = N;
+void main(){ // no discard here: with it the software GPU shades hidden surfaces too; the depth pass has already cut the holes
+  vec3 V = normalize(uEye - vP), G = cross(dFdx(vP), dFdy(vP)); float gl2 = dot(G, G); vec3 N = dot(vN, vN) > 1e-12 ? normalize(vN) : V; G = gl2 > 1e-24 ? G / sqrt(gl2) : N; if (dot(G, V) < 0.) G = -G; if (dot(N, G) < 0.) N = -N; vec3 Ns = N;
   vec3 alb = uColor; float rough = uP.x, metal = uP.y, ao = 1.; vec3 tn = vec3(0., 0., 1.), T, B;
   #ifdef VCOL_
   alb *= vCol;
@@ -130,9 +131,6 @@ void main(){
   { float k = smoothstep(.38, .72, fbm(vP * vec3(7.))) * uR.x * smoothstep(.4, .9, vN.z); k *= .55 + .45 * vnoise(vP * 420.); alb = mix(alb, vec3(.30, .285, .26), k); rough = mix(rough, .97, k); }
   #endif
   if (uR.z > 0.) { float k = uR.z * smoothstep(.42, .58, fbm(vP * 1.7)); rough = mix(rough, .09, k); alb *= 1. - .45 * k; N = normalize(mix(N, Ns, k * .9)); }
-  #if defined(MODE_) && MODE_ == 2
-  if (vP.z > uS.x || vP.z < uS.y) discard;
-  #endif
   if (dot(N, V) < .02) N = normalize(N + V * (.02 - dot(N, V)));
   rough = clamp(rough, .035, 1.); float nv = max(dot(N, V), .02), a = rough * rough, a2 = max(a * a, 1e-5); vec3 F0 = mix(vec3(.08 * uR.y), alb, metal), dif = alb * (1. - metal); vec3 col = vec3(0.), spc = vec3(0.);
   float smo = 1. - smoothstep(.12, .24, rough); // smooth things mirror the lamp shape, rough things get a highlight
@@ -144,10 +142,10 @@ void main(){
     if (k >= uNL) break; vec3 l = uLp[k].xyz - vP; float d = length(l); l /= d; float cl = dot(-l, uLd[k].xyz), nl = dot(N, l), th; if (cl <= 0. && smo < .01) continue;
     #ifdef SSS_
     float s = shadow(k, vP, Ns, d, 2.2, th); float nw = dot(normalize(mix(N, Ns, .65)), l); vec3 wr = vec3(.42, .20, .12) * uQ.x; vec3 e = clamp((vec3(nl, nl, nl) * vec3(.25, .6, .8) + nw * vec3(.75, .4, .2) + wr) / ((1. + wr) * (1. + wr)), 0., 1.);
-    vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * uLd[k].w; dL += E * e * mix(vec3(s), vec3(1.), exp(-th * vec3(260., 700., 1100.)) * uQ.x * .9); dL += E * exp(-(th + .002) * vec3(95., 330., 520.)) * uQ.x * .55 * max(0., .35 - nl) * (1. - s);
+    vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * uLd[k].w * cone(k, vP); dL += E * e * mix(vec3(s), vec3(1.), exp(-th * vec3(260., 700., 1100.)) * uQ.x * .9); dL += E * exp(-(th + .002) * vec3(95., 330., 520.)) * uQ.x * .55 * max(0., .35 - nl) * (1. - s);
     #else
     if (nl <= 0. && uQ.z <= 0.) { if (smo < .01) continue; }
-    float s = shadow(k, vP, dot(Ns, l) > 0. ? Ns : -Ns, d, 1.6, th); vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4); dL += E * max(0., nl) * s * uLd[k].w;
+    float s = shadow(k, vP, dot(Ns, l) > 0. ? Ns : -Ns, d, 1.6, th); vec3 E = uLc[k].rgb * max(0., cl) / max(d * d, 1e-4) * cone(k, vP); dL += E * max(0., nl) * s * uLd[k].w;
       #ifdef TRANS_
       dL += uTransCol / max(alb, vec3(.02)) * E * max(0., -nl) * s * uQ.z * uLd[k].w;
       #endif

@@ -63,7 +63,7 @@ const gltf = async (name: string, o: Surf & { only?: string }) => {
   const out = new THREE.Group(), turn = new THREE.Group(); turn.rotation.x = Math.PI / 2; out.add(turn);
   for (const [k, gs] of groups) {
     const s = k as THREE.MeshStandardMaterial; for (const t of [s.map, s.normalMap, s.roughnessMap]) if (t) { t.anisotropy = 4; } if (s.map && !s.map.userData.avg) s.map.userData.avg = average(s.map.image as CanvasImageSource);
-    const glass = s.transparent || (s as THREE.MeshPhysicalMaterial).transmission > 0; turn.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], surf({ map: s.map, normalMap: s.normalMap, armMap: s.roughnessMap, color: [s.color.r, s.color.g, s.color.b], rough: 1, metal: s.metalnessMap ? 1 : s.metalness, bump: 1, alphaTest: s.alphaTest > 0 || (s.transparent && !!s.map), ...(glass && !s.map ? { alpha: 0.12, rough: 0.04, cast: false } : {}), ...so })));
+    const glass = /glass/i.test(s.name), clear = glass || s.transparent || (s as THREE.MeshPhysicalMaterial).transmission > 0; turn.add(new THREE.Mesh(gs.length > 1 ? mergeGeometries(gs) : gs[0], surf({ map: s.map, normalMap: s.normalMap, armMap: s.roughnessMap, color: [s.color.r, s.color.g, s.color.b], rough: 1, metal: s.metalnessMap ? 1 : s.metalness, bump: 1, alphaTest: s.alphaTest > 0 || (s.transparent && !!s.map), ...(clear && (glass || !s.map) ? { map: null, armMap: null, normalMap: null, alphaTest: false, metal: 0, color: [0.02, 0.02, 0.02] as V3, alpha: 0.10, rough: 0.05, cast: false } : {}), ...(/cardboard/.test(name) ? { sat: 0.5, color: [0.92, 0.88, 0.84] as V3 } : {}), ...so })));
   }
   return out;
 };
@@ -137,7 +137,7 @@ export const wear = async (name: string, t: Record<string, string>, o: Surf = {}
   if (/short0|hair/.test(name)) return { map, normalMap, rough: 0.42, alphaTest: true, spec: 0.7, color: [0.55, 0.5, 0.48], ...o };
   if (/eyebrow|eyelash/.test(name)) return { map, rough: 0.6, alphaTest: true, ...o };
   if (/low-poly|eyes/.test(name)) return { map, rough: 0.08, clearcoat: 1, ...o };
-  if (/shoes/.test(name)) return { map, normalMap, rough: 0.45, ...o };
+  if (/shoes/.test(name)) return { map, normalMap, rough: 0.45, sat: 0.2, color: [0.35, 0.35, 0.35], ...o };
   if (/suit/.test(name)) { const his = /^(him|man|fig)_male/.test(name); const w = await tex("ph/denim_fabric_03/nor.jpg", false); return { map, normalMap, aoMap, rough: 0.86, sheen: 0.35, detail: w, detailScale: 9, detailAmt: 0.35, bump: 1.15, spec: 0.35, ...(his ? { sat: 0.22, color: [0.34, 0.35, 0.35] as V3 } : {}), ...o }; }
   if (map) return { map, rough: 0.46, sss: 1, spec: 0.42, detail: await tex("ph/painted_plaster_wall/nor.jpg", false), detailScale: 14, detailAmt: 0.10, ...o }; // skin
   return null;

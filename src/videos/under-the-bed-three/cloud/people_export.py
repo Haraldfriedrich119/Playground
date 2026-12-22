@@ -119,10 +119,10 @@ def her_reach():
         A.frame(objs)
     A.meta = {f"f{i}": list(r.matrix_world @ pb[f"finger{i}-3.R"].tail) for i in range(1, 6)}; A.meta["palm"] = list(r.matrix_world @ pb["wrist.R"].tail); A.save()
 
-def fist(name, shoulder, reach, grips, who, thumb=(-12, -24, -34, -16), tilt=46, sub=2):
+def fist(name, shoulder, reach, grips, who, thumb=(-12, -24, -34, -16), tilt=46, sub=2, ua=(.25, 1.)):
     """Right arm, hand closed around something. The first grip defines `c` (centre of the fist) and `ax` (through the fist, thumb side)."""
     b, r = P.human("him", **who, eyes=False); A = Asset(name); W = Matrix.Rotation(math.radians(180), 4, "Z"); inv = W.to_3x3().inverted(); d = inv @ Vector(reach).normalized(); up = inv @ Vector((0, 0, 1)); pb = r.pose.bones
-    P.point(r, "upperarm01.R", d * .25 - up); P.point(r, "lowerarm01.R", d); P.point(r, "wrist.R", d)
+    P.point(r, "upperarm01.R", d * ua[0] - up * ua[1]); P.point(r, "lowerarm01.R", d); P.point(r, "wrist.R", d)
     across = lambda: (pb["finger5-1.R"].head - pb["finger2-1.R"].head).normalized(); want = -up; ang = math.degrees(math.atan2(across().cross(want).dot(d), across().dot(want)))
     for bn, k in (("lowerarm01.R", .3), ("lowerarm02.R", .4), ("wrist.R", .3)): P.bend(r, bn, d, ang * k)
     P.bend(r, "wrist.R", d.cross(up).normalized(), -tilt); ax = across(); side = d.cross(up).normalized(); base = {p.name: p.matrix_basis.copy() for p in pb}
@@ -210,7 +210,7 @@ def vest(shirt, ok, keep, off=.020):
     v = np.concatenate([out, out, inn]); rt = [(b + m, a + m, a + 2 * m) for a, b in rim] + [(b + m, a + 2 * m, b + 2 * m) for a, b in rim]; tt = np.concatenate([ff, np.array(rt)]).reshape(-1)
     uv2 = np.stack([v[:, 0] - v[:, 0].mean(), v[:, 2]], 1); return v.astype(np.float32), normals(v, tt).astype(np.float32), uv2.astype(np.float32), tt
 
-COP = dict(age=.55, muscle=.6, weight=.55, height=.62, skin="middleage_caucasian_male", clothes=("male_casualsuit01",), hair="short01")
+COP = dict(age=.55, muscle=.6, weight=.55, height=.62, skin="middleage_caucasian_male", clothes=("male_casualsuit01", "shoes04"), hair="short01")
 def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=0., sub=0, bones=None):
     b, r = P.human("fig", **who); As = Asset(name); objs = meshes("fig"); subdiv(objs, sub); level(objs, sub); shirt = next((o for o in objs if "casualsuit" in o.name), None); pb = r.pose.bones; ex = []
     if cop:
@@ -227,6 +227,9 @@ def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=
         for s, k, o in (("L", 1, .5), ("R", -1, 0.)):
             if arms and s in arms: u, l = arms[s]; sw = .03 * math.cos(2 * math.pi * p); P.point(r, f"upperarm01.{s}", (k * u[0], u[1] + sw, u[2])); P.point(r, f"lowerarm01.{s}", (k * l[0], l[1] + sw, l[2]))
             else: q = math.radians(18 * math.cos(2 * math.pi * (p + o))) if walk else .03; P.point(r, f"upperarm01.{s}", (k * .13, -math.sin(q), -math.cos(q))); P.point(r, f"lowerarm01.{s}", (k * .04, -math.sin(q + .22), -math.cos(q + .22)))
+        for s, k in (("L", 1), ("R", -1))):   # relaxed fingers
+            for i in range(2, 6):
+                for j, w in ((1, 16), (2, 26), (3, 16)): P.bend(r, f"finger{i}-{j}.{s}", (0, 1, 0), k * (w + 3 * (i - 2)))
         r.location = (0, 0, 0); floor0(r, objs); ex = []
         if cop:
             level([shirt], 0); bpy.context.view_layer.update(); v, n, uv, t = vest(shirt, ok, keep); level([shirt], sub); bpy.context.view_layer.update(); ex.append(("vest", v, n, uv, t)); M = np.array(r.matrix_world @ pb["head"].matrix @ T)
@@ -239,13 +242,13 @@ H = ((.42, -.12, -.85), (.80, -.42, .05))
 JOBS = dict(
     man_lying=man_lying, her_reach=her_reach, her_sit=her_sit, her_walk=her_walk,
     his_knife=lambda: fist("his_knife", (.25, -1.10, 1.36), (-.20, 1, .10), (1.,), HIM),
-    her_mail=lambda: fist("her_mail", (.20, -4.4, 1.30), (-.10, 1, .16), (.55,), {**HER, "clothes": ("female_casualsuit01",)}),
+    her_mail=lambda: fist("her_mail", (.20, -4.4, 1.30), (-.55, 1, .16), (.55,), {**HER, "clothes": ("female_casualsuit01",)}, ua=(1., .9)),
     her_phone=lambda: fist("her_phone", (.25, .17, 1.45), (-.52, .66, .42), (.5, .12), {**HER, "clothes": ("female_casualsuit01",)}),
-    her_lock=lambda: fist("her_lock", (.25, -1.10, 1.30), (-.55, 1, -.10), (.62, .42), {**HER, "clothes": ("female_casualsuit01",)}),
-    shade=lambda: figure("shade", {**HIM, "hair": "short02"}, F=20, A=20, B=16),
-    man_walk=lambda: figure("man_walk", {**HIM, "hair": "short02"}, F=16, A=15, B=12, arms=dict(L=((.12, .42, -.9), (-.42, .42, -.80)), R=((.12, .42, -.9), (-.42, .42, -.80))), head=40),
-    cop1=lambda: figure("cop1", COP, F=16, A=15, B=12, cop=True, arms=dict(L=((.45, -.10, -.82), (.75, -.30, -.40)))),
-    cop2=lambda: figure("cop2", {**COP, "height": .56, "skin": "middleage_african_male"}, F=16, A=15, B=12, cop=True, arms=dict(R=((.45, -.10, -.82), (.75, -.30, -.40)))),
+    her_lock=lambda: fist("her_lock", (.25, -1.10, 1.30), (-.90, 1, -.10), (.62, .42), {**HER, "clothes": ("female_casualsuit01",)}, ua=(1., .6)),
+    shade=lambda: figure("shade", {**HIM, "clothes": ("male_casualsuit01", "shoes04"), "hair": "short02"}, F=20, A=20, B=16),
+    man_walk=lambda: figure("man_walk", {**HIM, "clothes": ("male_casualsuit01", "shoes04"), "hair": "short02"}, F=16, A=15, B=12, arms=dict(L=((.12, .42, -.9), (-.42, .42, -.80)), R=((.12, .42, -.9), (-.42, .42, -.80))), head=40),
+    cop1=lambda: figure("cop1", COP, F=16, A=15, B=12, cop=True, arms=dict(L=((.12, .10, -.98), (.22, .02, -.60)))),
+    cop2=lambda: figure("cop2", {**COP, "height": .56, "skin": "middleage_african_male"}, F=16, A=15, B=12, cop=True, arms=dict(R=((.12, .10, -.98), (.22, .02, -.60)))),
     officer=lambda: figure("officer", {**COP, "skin": "old_caucasian_male", "age": .70, "hair": "short01"}, F=1, walk=False, cop=True, sub=1, head=12, arms=dict(L=((.16, .05, -1), (-.10, -.75, -.45)), R=((.14, .06, -1), (.0, -.12, -1)))),
 )
 for k, f in JOBS.items():
