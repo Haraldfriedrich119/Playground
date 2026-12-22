@@ -57,21 +57,29 @@ void main(){
 
 export const MAIN_FRAG = COMMON + SURF_U + /* glsl */ `
 const float PI = 3.14159265;
-uniform mat4 uLm[${MAX_L + MAX_V}]; uniform vec4 uLp[${MAX_L + MAX_V}], uLd[${MAX_L + MAX_V}], uLc[${MAX_L + MAX_V}], uLt[${MAX_L + MAX_V}]; uniform vec4 uLx[${MAX_L}], uLy[${MAX_L}], uL0[${MAX_L}], uLw[${MAX_L}]; uniform int uNL, uNV; uniform sampler2D uSh; uniform float uShRes, uEnvOn; uniform samplerCube uEnv;
+uniform mat4 uLm[${MAX_L + MAX_V}]; uniform vec4 uLp[${MAX_L + MAX_V}], uLd[${MAX_L + MAX_V}], uLc[${MAX_L + MAX_V}], uLt[${MAX_L + MAX_V}]; uniform vec4 uLx[${MAX_L}], uLy[${MAX_L}], uL0[${MAX_L}], uLw[${MAX_L + MAX_V}]; uniform int uNL, uNV; uniform sampler2D uSh; uniform float uShRes, uEnvOn; uniform samplerCube uEnv;
 out vec4 o;
 
 /** 1 = lit; also returns how much material lies between lamp and point */
 vec3 gG; // flat normal of the triangle
 float shadow(int k, vec3 p, vec3 n, float d, float jit, out float thick){
-  thick = 0.; vec3 q = p + n * (.0010 + d * .0012); vec4 c = uLm[k] * vec4(q, 1.); if (c.w <= 0.) return 0.; vec2 u = c.xy / c.w * .5 + .5; if (u.x <= .002 || u.y <= .002 || u.x >= .998 || u.y >= .998) return 0.;
+  vec3 r0 = vec3(uLm[k][0][0], uLm[k][1][0], uLm[k][2][0]), r1 = vec3(uLm[k][0][1], uLm[k][1][1], uLm[k][2][1]); float tx = 2. / (length(r0) * uLt[k].z * float(textureSize(uSh, 0).x)); // width of one shadow pixel at 1 m
+  #ifdef SSS_
+  float off = .0010 + d * max(.0012, tx * .8); // round, soft skin: step a good pixel away from the surface
+  #else
+  float off = .0010 + d * .0012;
+  #endif
+  thick = 0.; vec3 q = p + n * off; vec4 c = uLm[k] * vec4(q, 1.); if (c.w <= 0.) return 0.; vec2 u = c.xy / c.w * .5 + .5; if (u.x <= .002 || u.y <= .002 || u.x >= .998 || u.y >= .998) return 0.;
   ivec2 sz = textureSize(uSh, 0); float px = uLt[k].z * float(sz.x); float a = rn(20u + uint(k)) * 6.2832, r = sqrt(rn(40u + uint(k))) * jit; vec2 t = u * px + r * vec2(cos(a), sin(a)); t = clamp(t, vec2(.5), vec2(px - .5));
   // how far away would this flat surface be, seen through exactly that shadow pixel? No speckles at grazing light, no leaks through gaps
-  vec2 nd = (floor(t) + .5) / px * 2. - 1.; vec3 r0 = vec3(uLm[k][0][0], uLm[k][1][0], uLm[k][2][0]), r1 = vec3(uLm[k][0][1], uLm[k][1][1], uLm[k][2][1]); vec3 rd = normalize(uLd[k].xyz + r0 * (nd.x / dot(r0, r0)) + r1 * (nd.y / dot(r1, r1)));
+  vec2 nd = (floor(t) + .5) / px * 2. - 1.; vec3 rd = normalize(uLd[k].xyz + r0 * (nd.x / dot(r0, r0)) + r1 * (nd.y / dot(r1, r1)));
   float D = distance(q, uLp[k].xyz), dn = dot(rd, gG), De = abs(dn) > 1e-3 ? dot(q - uLp[k].xyz, gG) / dn : D; De = clamp(De, D * .955, D * 1.06);
-  float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r; thick = max(0., De - z); return De < z + .0012 + D * .0018 ? 1. : 0.;
+  float z = texelFetch(uSh, ivec2(uLt[k].xy * vec2(sz) + t), 0).r; thick = max(0., De - z); return De < z + .0012 + D * max(.0018, tx * (k < ${MAX_L} ? .35 : 1.)) ? 1. : 0.;
 }
+/** closed door: light from behind it may only pass where its straight line crosses the gap at the bottom (plane y, gap height, half width) */
+float gate(int k, vec3 p){ vec4 w = uLw[k]; float ly = uLp[k].y; if (p.y >= w.x || ly <= w.x) return 1.; vec3 c = mix(p, uLp[k].xyz, (w.x - p.y) / (ly - p.y)); return c.z < w.y && abs(c.x) < w.z ? 1. : 0.; }
 /** a lamp has no hard edge: it fades towards the rim of its picture */
-float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. || (p.y < uLw[k].x && p.z > uLw[k].y) ? 0. : 1. - smoothstep(.45, 1., length(c.xy) / c.w); }
+float cone(int k, vec3 p){ vec4 c = uLm[k] * vec4(p, 1.); return c.w <= 0. ? 0. : gate(k, p) - gate(k, p) * smoothstep(.45, 1., length(c.xy) / c.w); }
 float ggx(float nh, float a2){ float d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d); }
 float vis(float nl, float nv, float a2){ return .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + 1e-5); }
 
@@ -175,7 +183,7 @@ void main(){ // no discard here: with it the software GPU shades hidden surfaces
     #ifdef SSS_
     nt = max(0., (nl + .25) / 1.5625);
     #endif
-    if (cl <= 0. || nt <= 0.) continue; vec4 cq = uLm[k] * vec4(vP, 1.); vec2 ce = abs(cq.xy / max(cq.w, 1e-4)); float s = shadow(k, vP, Ns, d, 1.8, th) * (1. - smoothstep(.72, .97, max(ce.x, ce.y))); ind += uLc[k].rgb * cl * nt * s / max(d * d, .035);
+    if (cl <= 0. || nt <= 0.) continue; vec4 cq = uLm[k] * vec4(vP, 1.); vec2 ce = abs(cq.xy / max(cq.w, 1e-4)); float s = shadow(k, vP, Ns, d, 1.8, th) * gate(k, vP) * (1. - smoothstep(.72, .97, max(ce.x, ce.y))); ind += uLc[k].rgb * cl * nt * s / max(d * d, .035);
   }
   dL += ind * ao;
   #ifdef SHEEN_
