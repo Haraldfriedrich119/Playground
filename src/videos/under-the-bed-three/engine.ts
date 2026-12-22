@@ -217,7 +217,7 @@ void main(){
       this.add.uniforms.uA.value = this.accum[A].textures[0]; this.add.uniforms.uA2.value = this.accum[A].textures[1]; this.add.uniforms.uB.value = this.pass.texture; this.add.uniforms.uClamp.value = 14 / 2 ** s.exposure; this.full(this.add, this.accum[1 - A]); A = 1 - A;
     }
     const b = this.blur.uniforms; this.resolve(A, N); let src: THREE.Texture = this.sharp.texture; for (let k = 0; k < 5; k++) { const a = this.bl[k * 2], d = this.bl[k * 2 + 1]; b.uA.value = src; b.uDir.value.set(1 / a.width, 0); this.full(this.blur, a); b.uA.value = a.texture; b.uDir.value.set(0, 1 / a.height); this.full(this.blur, d); src = d.texture; }
-    const o = this.post.uniforms; o.uA.value = this.sharp.texture; [0, 1, 2, 3, 4].forEach((k) => { o[`uB${k}`].value = this.bl[k * 2 + 1].texture; }); o.uExp.value = 2 ** s.exposure; o.uBloom.value = s.bloom ?? 0.06; o.uFrame.value = frame; o.uGrade.value.set(s.grade?.contrast ?? 1.18, s.grade?.sat ?? 1.1, 0, 0); o.uTint.value.set(...(s.grade?.tint ?? [1, 1, 1]));
+    const o = this.post.uniforms; o.uA.value = this.sharp.texture; [0, 1, 2, 3, 4].forEach((k) => { o[`uB${k}`].value = this.bl[k * 2 + 1].texture; }); o.uExp.value = 2 ** s.exposure; o.uBloom.value = s.bloom ?? 0.06; o.uFrame.value = frame; o.uGrade.value.set(s.grade?.contrast ?? 1.32, s.grade?.sat ?? 1.12, 0, 0); o.uTint.value.set(...(s.grade?.tint ?? [1, 1, 1]));
     this.full(this.post, null); const px = new Uint8Array(4); gl.getContext().readPixels(0, 0, 1, 1, gl.getContext().RGBA, gl.getContext().UNSIGNED_BYTE, px); // waits until the picture is finished
     this.stats = { ms: Math.round(performance.now() - T0), calls: gl.info.render.calls, tris: gl.info.render.triangles, vpls: vp.length, ...this.prof }; return this.stats.ms;
   }
