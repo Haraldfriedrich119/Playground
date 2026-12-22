@@ -52,17 +52,18 @@ interface VPL { p: THREE.Vector3; n: THREE.Vector3; c: V3; lamp: number }
 interface Tri { a: Float32Array; col: V3[]; mat: Uint16Array; count: number }
 
 export class PovRenderer {
+  /** every picture is drawn at ss x the size with a wandering raster; together they give the sharp full-size frame */ ss: number; private pw: number; private ph: number;
   gl: THREE.WebGLRenderer; w: number; h: number; samples: number;
   private accum: THREE.WebGLRenderTarget[]; private pass: THREE.WebGLRenderTarget; private bl: THREE.WebGLRenderTarget[]; private shadows: THREE.WebGLRenderTarget; private env: THREE.WebGLCubeRenderTarget; private envReady = false;
   private sharp: THREE.WebGLRenderTarget; private envT: THREE.WebGLCubeRenderTarget; private cp: THREE.ShaderMaterial; private quad: THREE.Mesh; private qs = new THREE.Scene(); private qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private add: THREE.ShaderMaterial; private post: THREE.ShaderMaterial; private blur: THREE.ShaderMaterial; private depthMats = new Map<THREE.Material, THREE.ShaderMaterial>();
   private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(50, 1, 0.012, 80); private lc = new THREE.PerspectiveCamera(90, 1, 0.01, 40); shot: Shot | null = null; private tris: Tri | null = null; private vplCache: VPL[] | null = null;
   private U: Record<string, THREE.IUniform>; res: number; stats: Record<string, number> = {};
-  constructor(canvas: HTMLCanvasElement, w: number, h: number, samples: number, res = 1024) {
-    this.w = w; this.h = h; this.samples = samples; this.res = res;
+  constructor(canvas: HTMLCanvasElement, w: number, h: number, samples: number, res = 1024, ss = 0.5) {
+    this.ss = ss; this.pw = Math.max(2, Math.round(w * ss)); this.ph = Math.max(2, Math.round(h * ss)); this.w = w; this.h = h; this.samples = samples; this.res = res;
     const gl = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" }); this.gl = gl;
     gl.setPixelRatio(1); gl.setSize(w, h, false); gl.autoClear = false; gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.toneMapping = THREE.NoToneMapping; gl.info.autoReset = false; gl.getContext().getExtension("EXT_color_buffer_float"); gl.getContext().getExtension("OES_texture_float_linear");
     const f = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false } as const;
-    this.pass = new THREE.WebGLRenderTarget(w, h, { ...f, depthBuffer: true }); this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { ...f, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+    this.pass = new THREE.WebGLRenderTarget(this.pw, this.ph, { ...f, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { ...f, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.bl = [2, 2, 4, 4, 8, 8, 16, 16, 32, 32].map((k) => new THREE.WebGLRenderTarget(Math.ceil(w / k), Math.ceil(h / k), f));
     // all shadow maps of one picture live in one array texture: layer = lamp or bounce light
     this.shadows = new THREE.WebGLRenderTarget(res * 4, res * 3, { type: THREE.FloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
@@ -71,10 +72,10 @@ export class PovRenderer {
     const z3 = () => new THREE.Vector3(), z4 = () => new THREE.Vector4();
     this.U = {
       uLm: { value: Array.from({ length: MAX_L + MAX_V }, () => new THREE.Matrix4()) }, uLp: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLd: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLc: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uLt: { value: Array.from({ length: MAX_L + MAX_V }, z4) }, uNL: { value: 0 }, uNV: { value: 0 },
-      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
+      uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uSS: { value: ss }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
     };
     const quadMat = (frag: string, u: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending) => new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: frag, glslVersion: THREE.GLSL3, uniforms: u, depthTest: false, depthWrite: false, blending });
-    this.add = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB; uniform float uClamp; void main(){ vec3 b = texture(uB, vUv).rgb; b = min(max(b, vec3(0.)), vec3(uClamp)); if (any(isnan(b))) b = vec3(0.); o = vec4(texture(uA, vUv).rgb + b, 1.); }", { uA: { value: null }, uB: { value: null }, uClamp: { value: 60 } });
+    this.add = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB; uniform float uClamp; uniform vec2 uOut, uPx, uJ; void main(){ vec2 k = uPx / uOut, q = vUv * uPx, i = floor(q - uJ), d = (q - i - .5 - uJ) / k; float w = exp(-dot(d, d) * 1.65) + 1e-5; vec3 b = texelFetch(uB, ivec2(clamp(i, vec2(0.), uPx - 1.)), 0).rgb; b = min(max(b, vec3(0.)), vec3(uClamp)); if (any(isnan(b))) b = vec3(0.); vec4 a = texture(uA, vUv); o = vec4(a.rgb + b * w, a.a + w); }", { uA: { value: null }, uB: { value: null }, uClamp: { value: 60 }, uOut: { value: new THREE.Vector2(w, h) }, uPx: { value: new THREE.Vector2(this.pw, this.ph) }, uJ: { value: new THREE.Vector2() } });
     this.cp = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform samplerCube uC; uniform int uF; uniform float uW; void main(){ vec2 u = vUv * 2. - 1.; vec3 d = uF == 0 ? vec3(1., -u.y, -u.x) : uF == 1 ? vec3(-1., -u.y, u.x) : uF == 2 ? vec3(u.x, 1., u.y) : uF == 3 ? vec3(u.x, -1., -u.y) : uF == 4 ? vec3(u.x, -u.y, 1.) : vec3(-u.x, -u.y, -1.); o = vec4(min(texture(uC, d).rgb, vec3(40.)) * uW, 1.); }", { uC: { value: this.envT.texture }, uF: { value: 0 }, uW: { value: 1 } }, THREE.CustomBlending);
     this.cp.blendSrc = THREE.OneFactor; this.cp.blendDst = THREE.OneFactor; this.cp.blendEquation = THREE.AddEquation;
     this.blur = quadMat(BLUR_FRAG, { uA: { value: null }, uB: { value: null }, uDir: { value: new THREE.Vector2() }, uMode: { value: 0 }, uN: { value: 1 } });
@@ -84,7 +85,7 @@ export class PovRenderer {
   private full(m: THREE.Material, rt: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.gl.setRenderTarget(rt); this.gl.render(this.qs, this.qc); }
 
   private rs?: THREE.ShaderMaterial;
-  private resolve(A: number, n: number) { this.rs ??= new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: "precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uN; void main(){ o = vec4(texture(uA, vUv).rgb / uN, 1.); }", glslVersion: THREE.GLSL3, uniforms: { uA: { value: null }, uN: { value: 1 } }, depthTest: false, depthWrite: false }); this.rs.uniforms.uA.value = this.accum[A].texture; this.rs.uniforms.uN.value = n; this.full(this.rs, this.sharp); }
+  private resolve(A: number, n: number) { this.rs ??= new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: "precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uN; void main(){ vec4 a = texture(uA, vUv); o = vec4(a.rgb / max(a.a, 1e-6), 1.); }", glslVersion: THREE.GLSL3, uniforms: { uA: { value: null }, uN: { value: 1 } }, depthTest: false, depthWrite: false }); this.rs.uniforms.uA.value = this.accum[A].texture; this.rs.uniforms.uN.value = n; this.full(this.rs, this.sharp); }
 
   setShot(s: Shot) {
     this.shot = s; this.scene.clear(); this.scene.add(s.root); s.root.updateMatrixWorld(true); this.envReady = false; this.vplCache = null;
@@ -189,14 +190,14 @@ export class PovRenderer {
     upd(time); const nv = s.vpls ?? 64; if (!this.vplCache || s.lamps.some((l) => l.moves && (l.bounce ?? 1) > 0)) this.vplCache = this.bounce(nv);
     const vp = this.vplCache, per = Math.max(1, Math.min(MAX_V, Math.ceil(vp.length / N))); this.U.uAmb.value.set(...s.ambient); this.U.uHaze.value = s.haze ?? 0;
     this.prof = {}; this.tick(""); if (!this.envReady) this.bakeEnv(vp); this.tick("env");
-    gl.setClearColor(0x000000, 1); for (const a of this.accum) { gl.setRenderTarget(a); gl.clear(); }
+    gl.setClearColor(0x000000, 0); for (const a of this.accum) { gl.setRenderTarget(a); gl.clear(); }
     // use every bounce light equally often
     let A = 0; const loops = Math.max(1, Math.floor((N * per) / Math.max(1, vp.length))), use = vp.length ? vp.slice(0, Math.min(vp.length, N * per)) : vp; void loops;
     for (let i = 0; i < N; i++) {
       const t = time + ((i + 0.5) / N - 0.5) * sh; upd(t); this.tick(""); this.lights(i, N, use, per); this.tick("lights"); const v = s.view(t), c = this.cam, P = new THREE.Vector3(...(v.pos as V3)), Q = new THREE.Vector3(...(v.look as V3));
       const z = Q.clone().sub(P).normalize(), x = z.clone().cross(new THREE.Vector3(0, 0, 1)).normalize(), y = x.clone().cross(z), ro = (v.roll * Math.PI) / 180, X = x.clone().multiplyScalar(Math.cos(ro)).addScaledVector(y, Math.sin(ro)), Y = y.clone().multiplyScalar(Math.cos(ro)).addScaledVector(x, -Math.sin(ro));
       const r = Math.sqrt(hal(i + 1, 5)), q = 6.28318 * hal(i + 1, 7), ap = (v.lens / 1000 / v.fstop) / 2, lx = r * Math.cos(q) * ap, ly = r * Math.sin(q) * ap; const fov = 2 * Math.atan(18 / v.lens), hh = Math.tan(fov / 2) * c.near, hw = (hh * this.w) / this.h, k = c.near / v.focus;
-      const jx = ((hal(i + 1, 2) - 0.5) * 1.3 * 2 * hw) / this.w, jy = ((hal(i + 1, 3) - 0.5) * 1.3 * 2 * hh) / this.h;
+      const j0 = hal(i + 1, 2) - 0.5, j1 = hal(i + 1, 3) - 0.5, jx = (j0 * 2 * hw) / this.pw, jy = (j1 * 2 * hh) / this.ph; this.add.uniforms.uJ.value.set(j0, j1);
       c.position.copy(P).addScaledVector(X, lx).addScaledVector(Y, ly); c.matrixAutoUpdate = false; c.matrix.makeBasis(X, Y, z.clone().negate()).setPosition(c.position); c.matrixWorld.copy(c.matrix); c.matrixWorldNeedsUpdate = false; c.matrixWorldInverse.copy(c.matrixWorld).invert();
       c.projectionMatrix.makePerspective(-hw - lx * k + jx, hw - lx * k + jx, hh - ly * k + jy, -hh - ly * k + jy, c.near, c.far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); if (this.nol) { this.U.uNL.value = 0; this.U.uNV.value = 0; } this.primary(c); this.tick("picture");

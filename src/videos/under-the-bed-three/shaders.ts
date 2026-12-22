@@ -31,7 +31,7 @@ float vnoise(vec3 p){ vec3 f = fract(p), i = floor(p); f = f * f * (3. - 2. * f)
 float fbm(vec3 p){ return .5 * vnoise(p) + .25 * vnoise(p * 2.03 + 7.) + .15 * vnoise(p * 4.1 + 3.) + .1 * vnoise(p * 8.3 + 1.); }
 `;
 const SURF_U = /* glsl */ `
-uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uEnvMax, uSat, uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
+uniform vec3 uColor, uEmi, uTransCol, uEye, uAmb, uProbe, uBoxA, uBoxB; uniform sampler2D uMap, uNor, uRoughMap, uArm, uAO, uEmap, uDetail; uniform float uSS, uEnvMax, uSat, uDetailScale, uDetailAmt, uObj, uTime, uPass, uHaze; uniform vec4 uP, uQ, uR, uS;
 in vec3 vP, vN, vO, vON; in vec2 vT; flat in mat3 vM;
 #ifdef VCOL_
 in vec3 vCol;
@@ -82,7 +82,7 @@ void main(){
     #else
     vec3 Q = vO, W = pow(abs(vON), vec3(6.));
     #endif
-    W /= W.x + W.y + W.z; float rt = rn(5u); vec3 qx = dFdx(Q) * uQ.w, qy = dFdy(Q) * uQ.w; Q *= uQ.w; vec2 u, ux, uy;
+    W /= W.x + W.y + W.z; float rt = rn(5u); vec3 qx = dFdx(Q) * uQ.w * uSS, qy = dFdy(Q) * uQ.w * uSS; Q *= uQ.w; vec2 u, ux, uy;
     if (rt < W.x) { u = Q.yz; ux = qx.yz; uy = qy.yz; T = vec3(0,1,0); B = vec3(0,0,1); } else if (rt < W.x + W.y) { u = Q.xz; ux = qx.xz; uy = qy.xz; T = vec3(1,0,0); B = vec3(0,0,1); } else {
     #ifdef TURN_
     u = Q.yx; ux = qx.yx; uy = qy.yx; T = vec3(0,1,0); B = vec3(1,0,0);
@@ -96,7 +96,8 @@ void main(){
     #define TX(s) textureGrad(s, u, ux, uy)
   #else
     vec2 u = vT; vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 d1 = dFdx(u), d2 = dFdy(u); vec3 p2 = cross(dp2, N), p1 = cross(N, dp1); T = p2 * d1.x + p1 * d2.x; B = p2 * d1.y + p1 * d2.y; float iv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20)); T *= iv; B *= iv;
-    #define TX(s) texture(s, u)
+    float tb = log2(uSS);
+    #define TX(s) texture(s, u, tb)
   #endif
   #ifdef USE_MAP_
   alb *= TX(uMap).rgb;
@@ -117,7 +118,7 @@ void main(){
   ao = TX(uAO).r;
   #endif
   #ifdef DETAIL_
-  { vec3 W2 = pow(abs(vON), vec3(6.)); W2 /= W2.x + W2.y + W2.z; float r2 = rn(6u); vec3 qx = dFdx(vO) * uDetailScale, qy = dFdy(vO) * uDetailScale, q = vO * uDetailScale; vec2 a, b, c; if (r2 < W2.x) { a = q.yz; b = qx.yz; c = qy.yz; } else if (r2 < W2.x + W2.y) { a = q.xz; b = qx.xz; c = qy.xz; } else { a = q.xy; b = qx.xy; c = qy.xy; }
+  { vec3 W2 = pow(abs(vON), vec3(6.)); W2 /= W2.x + W2.y + W2.z; float r2 = rn(6u); vec3 qx = dFdx(vO) * uDetailScale * uSS, qy = dFdy(vO) * uDetailScale * uSS, q = vO * uDetailScale; vec2 a, b, c; if (r2 < W2.x) { a = q.yz; b = qx.yz; c = qy.yz; } else if (r2 < W2.x + W2.y) { a = q.xz; b = qx.xz; c = qy.xz; } else { a = q.xy; b = qx.xy; c = qy.xy; }
     vec3 dn = textureGrad(uDetail, a, b, c).xyz * 2. - 1.; vec3 X = normalize(cross(N, vec3(.13, .37, .91))), Y = cross(N, X); N = normalize(N + (X * dn.x + Y * dn.y) * uDetailAmt); alb *= 1. - .35 * uDetailAmt * (1. - dn.z); }
   #endif
   #ifdef FOLDS_
@@ -182,7 +183,7 @@ void main(){
   if (uEnvOn > .5) { // small bright gaps in the probe picture would sparkle
     vec3 q = R, A = (uBoxA - vP) / q, C = (uBoxB - vP) / q, M = max(A, C); float t = max(.05, min(M.x, min(M.y, M.z))); vec3 dr = vP + q * t - uProbe; vec3 ev = textureLod(uEnv, dr, 1. + 4. * rough).rgb; ev = min(ev, vec3(uEnvMax)); float loc = dot(ind, vec3(.33)) ; col += Fr * ev * mix(1., .5, rough) * ao * (metal > .5 ? 1. : clamp(.15 + loc / (loc + .02), 0., 1.)); }
   #ifdef USE_EMAP_
-  col += uEmi * texture(uEmap, vT).rgb;
+  col += uEmi * texture(uEmap, vT, log2(uSS)).rgb;
   #else
   col += uEmi;
   #endif
