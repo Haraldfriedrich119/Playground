@@ -63,7 +63,7 @@ export class PovRenderer {
     const gl = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" }); this.gl = gl;
     gl.setPixelRatio(1); gl.setSize(w, h, false); gl.autoClear = false; gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.toneMapping = THREE.NoToneMapping; gl.info.autoReset = false; gl.getContext().getExtension("EXT_color_buffer_float"); gl.getContext().getExtension("OES_texture_float_linear");
     const f = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false } as const;
-    this.pass = new THREE.WebGLRenderTarget(this.pw, this.ph, { ...f, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { ...f, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+    this.pass = new THREE.WebGLRenderTarget(this.pw, this.ph, { ...f, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { ...f, count: 2, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     this.bl = [2, 2, 4, 4, 8, 8, 16, 16, 32, 32].map((k) => new THREE.WebGLRenderTarget(Math.ceil(w / k), Math.ceil(h / k), f));
     // all shadow maps of one picture live in one array texture: layer = lamp or bounce light
     this.shadows = new THREE.WebGLRenderTarget(res * 4, res * 3, { type: THREE.FloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
@@ -75,7 +75,18 @@ export class PovRenderer {
       uSh: { value: this.shadows.texture }, uShRes: { value: res }, uAmb: { value: z3() }, uRnd: { value: z4() }, uEnv: { value: this.env.texture }, uEnvOn: { value: 0 }, uProbe: { value: z3() }, uBoxA: { value: z3() }, uBoxB: { value: z3() }, uEye: { value: z3() }, uLx: { value: Array.from({ length: MAX_L }, z4) }, uLy: { value: Array.from({ length: MAX_L }, z4) }, uL0: { value: Array.from({ length: MAX_L }, z4) }, uLw: { value: Array.from({ length: MAX_L }, z4) }, uEnvMax: { value: 2 }, uSS: { value: ss }, uTime: { value: 0 }, uPass: { value: 0 }, uHaze: { value: 0 },
     };
     const quadMat = (frag: string, u: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending) => new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: frag, glslVersion: THREE.GLSL3, uniforms: u, depthTest: false, depthWrite: false, blending });
-    this.add = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB; uniform float uClamp; uniform vec2 uOut, uPx, uJ; void main(){ vec2 k = uPx / uOut, q = vUv * uPx, i = floor(q - uJ), d = (q - i - .5 - uJ) / k; float w = exp(-dot(d, d) * .85) + 1e-5; vec3 b = texelFetch(uB, ivec2(clamp(i, vec2(0.), uPx - 1.)), 0).rgb; if (!(dot(b, vec3(1.)) < 1e9)) { b = vec3(0.); w = 0.; } b = min(max(b, vec3(0.)), vec3(uClamp)); /* an invalid number must not become white */ vec4 a = texture(uA, vUv); o = vec4(a.rgb + b * w, a.a + w); }", { uA: { value: null }, uB: { value: null }, uClamp: { value: 60 }, uOut: { value: new THREE.Vector2(w, h) }, uPx: { value: new THREE.Vector2(this.pw, this.ph) }, uJ: { value: new THREE.Vector2() } });
+    // Two sums. Soft light: mean of ALL passes (o2). Fine detail: only from passes whose raster hits this pixel (o). With one sum the lamps of
+    // "its" passes made neighbouring pixels brighter and darker in a regular dot pattern.
+    this.add = quadMat(`precision highp float; in vec2 vUv; layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2; uniform sampler2D uA, uA2, uB; uniform float uClamp; uniform vec2 uOut, uPx, uJ;
+void main(){
+  vec2 k = uPx / uOut, q = vUv * uPx - uJ, i = floor(q), f = q - i - .5; vec3 b = vec3(0.), lq = vec3(0.), lc = vec3(0.); float wq = 0., wc = 0., ok = 0.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 z = vec2(x, y); vec3 c = texelFetch(uB, ivec2(clamp(i + z, vec2(0.), uPx - 1.)), 0).rgb; if (!(dot(c, vec3(1.)) < 1e9)) continue; /* an invalid number must not become white */
+    c = clamp(c, vec3(0.), vec3(uClamp)); vec2 e = z - f; float g = exp(-dot(e, e) * 1.1), h = exp(-dot(z, z) * 1.1); lq += c * g; wq += g; lc += c * h; wc += h; if (x == 0 && y == 0) { b = c; ok = 1.; }
+  }
+  vec2 d = f / k; float w = ok * (exp(-dot(d, d) * .85) + 1e-5); lq /= max(wq, 1e-6); lc /= max(wc, 1e-6);
+  ivec2 p = ivec2(gl_FragCoord.xy); o = texelFetch(uA, p, 0) + vec4((b - lc) * w, w); o2 = texelFetch(uA2, p, 0) + (wq > 0. ? vec4(lq, 1.) : vec4(0.));
+}`, { uA: { value: null }, uA2: { value: null }, uB: { value: null }, uClamp: { value: 60 }, uOut: { value: new THREE.Vector2(w, h) }, uPx: { value: new THREE.Vector2(this.pw, this.ph) }, uJ: { value: new THREE.Vector2() } });
     this.cp = quadMat("precision highp float; in vec2 vUv; out vec4 o; uniform samplerCube uC; uniform int uF; uniform float uW; void main(){ vec2 u = vUv * 2. - 1.; vec3 d = uF == 0 ? vec3(1., -u.y, -u.x) : uF == 1 ? vec3(-1., -u.y, u.x) : uF == 2 ? vec3(u.x, 1., u.y) : uF == 3 ? vec3(u.x, -1., -u.y) : uF == 4 ? vec3(u.x, -u.y, 1.) : vec3(-u.x, -u.y, -1.); o = vec4(min(texture(uC, d).rgb, vec3(40.)) * uW, 1.); }", { uC: { value: this.envT.texture }, uF: { value: 0 }, uW: { value: 1 } }, THREE.CustomBlending);
     this.cp.blendSrc = THREE.OneFactor; this.cp.blendDst = THREE.OneFactor; this.cp.blendEquation = THREE.AddEquation;
     this.blur = quadMat(BLUR_FRAG, { uA: { value: null }, uB: { value: null }, uDir: { value: new THREE.Vector2() }, uMode: { value: 0 }, uN: { value: 1 } });
@@ -85,7 +96,7 @@ export class PovRenderer {
   private full(m: THREE.Material, rt: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.gl.setRenderTarget(rt); this.gl.render(this.qs, this.qc); }
 
   private rs?: THREE.ShaderMaterial;
-  private resolve(A: number, n: number) { this.rs ??= new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: "precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uN; void main(){ vec4 a = texture(uA, vUv); o = vec4(a.rgb / max(a.a, 1e-6), 1.); }", glslVersion: THREE.GLSL3, uniforms: { uA: { value: null }, uN: { value: 1 } }, depthTest: false, depthWrite: false }); this.rs.uniforms.uA.value = this.accum[A].texture; this.rs.uniforms.uN.value = n; this.full(this.rs, this.sharp); }
+  private resolve(A: number, n: number) { this.rs ??= new THREE.ShaderMaterial({ vertexShader: FULL_VERT, fragmentShader: "precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uA2; uniform float uN; void main(){ vec4 a = texture(uA, vUv), l = texture(uA2, vUv); o = vec4(max(l.rgb / max(l.a, 1e-6) + a.rgb / max(a.a, 1e-6), vec3(0.)), 1.); }", glslVersion: THREE.GLSL3, uniforms: { uA: { value: null }, uA2: { value: null }, uN: { value: 1 } }, depthTest: false, depthWrite: false }); this.rs.uniforms.uA.value = this.accum[A].textures[0]; this.rs.uniforms.uA2.value = this.accum[A].textures[1]; this.rs.uniforms.uN.value = n; this.full(this.rs, this.sharp); }
 
   setShot(s: Shot) {
     this.shot = s; this.scene.clear(); this.scene.add(s.root); s.root.updateMatrixWorld(true); this.envReady = false; this.vplCache = null;
@@ -201,7 +212,7 @@ export class PovRenderer {
       c.position.copy(P).addScaledVector(X, lx).addScaledVector(Y, ly); c.matrixAutoUpdate = false; c.matrix.makeBasis(X, Y, z.clone().negate()).setPosition(c.position); c.matrixWorld.copy(c.matrix); c.matrixWorldNeedsUpdate = false; c.matrixWorldInverse.copy(c.matrixWorld).invert();
       c.projectionMatrix.makePerspective(-hw - lx * k + jx, hw - lx * k + jx, hh - ly * k + jy, -hh - ly * k + jy, c.near, c.far); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       this.U.uEye.value.copy(c.position); this.U.uRnd.value.set(hal(i + 1, 2), hal(i + 1, 3), hal(i + 1, 5), hal(i + 1, 7)); this.U.uTime.value = t; this.U.uPass.value = i; gl.setRenderTarget(this.pass); gl.setClearColor(0x000000, 1); gl.clear(); if (this.nol) { this.U.uNL.value = 0; this.U.uNV.value = 0; } this.primary(c); this.tick("picture");
-      this.add.uniforms.uA.value = this.accum[A].texture; this.add.uniforms.uB.value = this.pass.texture; this.full(this.add, this.accum[1 - A]); A = 1 - A;
+      this.add.uniforms.uA.value = this.accum[A].textures[0]; this.add.uniforms.uA2.value = this.accum[A].textures[1]; this.add.uniforms.uB.value = this.pass.texture; this.full(this.add, this.accum[1 - A]); A = 1 - A;
     }
     const b = this.blur.uniforms; this.resolve(A, N); let src: THREE.Texture = this.sharp.texture; for (let k = 0; k < 5; k++) { const a = this.bl[k * 2], d = this.bl[k * 2 + 1]; b.uA.value = src; b.uDir.value.set(1 / a.width, 0); this.full(this.blur, a); b.uA.value = a.texture; b.uDir.value.set(0, 1 / a.height); this.full(this.blur, d); src = d.texture; }
     const o = this.post.uniforms; o.uA.value = this.sharp.texture; [0, 1, 2, 3, 4].forEach((k) => { o[`uB${k}`].value = this.bl[k * 2 + 1].texture; }); o.uExp.value = 2 ** s.exposure; o.uBloom.value = s.bloom ?? 0.06; o.uFrame.value = frame; o.uGrade.value.set(s.grade?.contrast ?? 1.18, s.grade?.sat ?? 1.1, 0, 0); o.uTint.value.set(...(s.grade?.tint ?? [1, 1, 1]));
