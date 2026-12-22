@@ -4,7 +4,7 @@
 set -euo pipefail
 # Two GitHub accounts live in gh on this Mac: oskar14156 (active, keeps everything important) and Haraldfriedrich119 (only runs the render jobs).
 # The second one is used per command through its token from the keychain; the active account is never switched and no token is written to a file.
-cd "$(dirname "$0")/../../../.."; REPO=${REPO:-Haraldfriedrich119/Playground}; B=motionshorts-three; ARGS=$1; W=out/under-the-bed-three/pg/$REPO
+cd "$(dirname "$0")/../../../.."; python3 -c "import ast;[ast.parse(open(f'src/videos/under-the-bed-three/cloud/{f}.py').read()) for f in ('people_export','people','polyhaven')]" && node --check src/videos/under-the-bed-three/cloud/render.mjs; REPO=${REPO:-Haraldfriedrich119/Playground}; B=motionshorts-three; ARGS=$1; W=out/under-the-bed-three/pg/$REPO
 GH_TOKEN=$(gh auth token --hostname github.com --user "${REPO%%/*}" 2>/dev/null) || { echo "gh does not know the account ${REPO%%/*} yet: gh auth login" >&2; exit 2; }; export GH_TOKEN
 [ -d "$W/.git" ] || { mkdir -p "$W"; git init -q "$W"; }
 rsync -a --delete --exclude .git --exclude node_modules --relative package.json package-lock.json tsconfig.json src/index.under-the-bed-three.tsx src/videos/under-the-bed-three public/under-the-bed-three public/under-the-bed/words.json "$W/"

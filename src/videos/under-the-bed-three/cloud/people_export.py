@@ -227,7 +227,7 @@ def figure(name, who, F=16, A=25., B=20., walk=True, cop=False, arms=None, head=
         for s, k, o in (("L", 1, .5), ("R", -1, 0.)):
             if arms and s in arms: u, l = arms[s]; sw = .03 * math.cos(2 * math.pi * p); P.point(r, f"upperarm01.{s}", (k * u[0], u[1] + sw, u[2])); P.point(r, f"lowerarm01.{s}", (k * l[0], l[1] + sw, l[2]))
             else: q = math.radians(18 * math.cos(2 * math.pi * (p + o))) if walk else .03; P.point(r, f"upperarm01.{s}", (k * .13, -math.sin(q), -math.cos(q))); P.point(r, f"lowerarm01.{s}", (k * .04, -math.sin(q + .22), -math.cos(q + .22)))
-        for s, k in (("L", 1), ("R", -1))):   # relaxed fingers
+        for s, k in (("L", 1), ("R", -1)):   # relaxed fingers
             for i in range(2, 6):
                 for j, w in ((1, 16), (2, 26), (3, 16)): P.bend(r, f"finger{i}-{j}.{s}", (0, 1, 0), k * (w + 3 * (i - 2)))
         r.location = (0, 0, 0); floor0(r, objs); ex = []
