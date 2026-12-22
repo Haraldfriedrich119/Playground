@@ -32,16 +32,22 @@ jobs:
         with: { path: "${{ env.PUB }}/ph", key: "utb3-ph-${{ hashFiles('src/videos/under-the-bed-three/cloud/ph.sh') }}" }
       - if: steps.a.outputs.cache-hit != 'true'
         run: bash src/videos/under-the-bed-three/cloud/ph.sh
+  people:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - id: b
         uses: actions/cache@v4
         with: { path: "${{ env.PUB }}/people", key: "utb3-people-${{ hashFiles('src/videos/under-the-bed-three/cloud/people*') }}" }
       - if: steps.b.outputs.cache-hit != 'true'
         run: bash src/videos/under-the-bed-three/cloud/people.sh
-      - if: steps.b.outputs.cache-hit != 'true'
+      - if: always() && steps.b.outputs.cache-hit != 'true'
         uses: actions/upload-artifact@v4
         with: { name: people-log, path: people.log, retention-days: 5 }
   render:
-    needs: assets
+    needs: [assets, people]
     if: needs.assets.outputs.m != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 330
