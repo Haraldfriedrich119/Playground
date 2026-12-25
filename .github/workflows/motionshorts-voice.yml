@@ -1,0 +1,68 @@
+name: motionshorts floor-8 frames
+# Frames of blender/floor8_shots.py on CPU runners. Manual only. Started by scripts/pg_floor8.sh.
+on:
+  workflow_dispatch:
+    inputs:
+      slug: { description: "unused", default: "" }
+      args: { description: "<pct> <samples> <fps> <shot>:<frames> ...", default: "" }
+      ref: { description: "unused", default: "" }
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs: { m: "${{ steps.p.outputs.m }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: p
+        env: { ARGS: "${{ inputs.args }}" }
+        run: python3 -c 'import json,os; a=os.environ["ARGS"].split()[3:]; print("m="+json.dumps([dict(s=x.split(":")[0],f=x.split(":")[1],i=i) for i,x in enumerate(a)]))' >> "$GITHUB_OUTPUT"
+      - id: c
+        uses: actions/cache@v4
+        with: { path: "blender-app\nblender/assets/ph\nblender/assets/mpfb", key: "pov-${{ hashFiles('scripts/pov_assets.sh') }}", lookup-only: true }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: bash scripts/pov_assets.sh
+      - id: h
+        uses: actions/cache@v4
+        with: { path: "blender/assets/ph/terrazzo_tiles\nblender/assets/ph/metal_toolbox\nblender/assets/ph/covered_car", key: "hall-${{ hashFiles('scripts/hall_assets.sh') }}" }
+      - if: steps.h.outputs.cache-hit != 'true'
+        run: bash scripts/hall_assets.sh
+      - id: e
+        uses: actions/cache@v4
+        with: { path: "blender/assets/ph/vintage_suitcase\nblender/assets/ph/painted_wooden_chair_01\nblender/assets/ph/rubber_duck_toy\nblender/assets/ph/potted_plant_01\nblender/assets/ph/potted_plant_02", key: "floor8-${{ hashFiles('scripts/floor8_assets.sh') }}" }
+      - if: steps.e.outputs.cache-hit != 'true'
+        run: bash scripts/floor8_assets.sh
+  frames:
+    needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy: { fail-fast: false, max-parallel: 19, matrix: { m: "${{ fromJSON(needs.assets.outputs.m) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: "blender/assets/ph/vintage_suitcase\nblender/assets/ph/painted_wooden_chair_01\nblender/assets/ph/rubber_duck_toy\nblender/assets/ph/potted_plant_01\nblender/assets/ph/potted_plant_02", key: "floor8-${{ hashFiles('scripts/floor8_assets.sh') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "blender-app\nblender/assets/ph\nblender/assets/mpfb", key: "pov-${{ hashFiles('scripts/pov_assets.sh') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "blender/assets/ph/terrazzo_tiles\nblender/assets/ph/metal_toolbox\nblender/assets/ph/covered_car", key: "hall-${{ hashFiles('scripts/hall_assets.sh') }}", fail-on-cache-miss: true }
+      - env: { ARGS: "${{ inputs.args }}", S: "${{ matrix.m.s }}", F: "${{ matrix.m.f }}" }
+        shell: bash
+        run: |
+          for i in 1 2 3 4; do sudo timeout 90 apt-get update -qq >/dev/null && break; sleep 5; done; sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 libice6 ffmpeg >/dev/null
+          mkdir -p blender/assets/fonts8   # Special Elite (Apache 2.0), Reenie Beanie (OFL 1.1)
+          for u in apache/specialelite/SpecialElite-Regular.ttf=SpecialElite.ttf ofl/reeniebeanie/ReenieBeanie.ttf=ReenieBeanie.ttf; do curl -fsSL --retry 5 -o "blender/assets/fonts8/${u#*=}" "https://raw.githubusercontent.com/google/fonts/main/${u%=*}"; done
+          set -- $ARGS; export FPS=$3 BLENDER_USER_RESOURCES=$PWD/blender/assets/mpfb/user
+          mkdir -p jpg
+          if [[ "$S" == coat_* ]]; then   # sew a coat, send it back, then a shot that wears it
+            blender-app/blender -b --python-exit-code 7 -P blender/floor8_coat.py -- "$(tr -d 0-9 <<< "${S#coat_}")" > coat.txt 2>&1 || { cp coat.txt "jpg/$S-log.txt"; tail -40 coat.txt; exit 1; }
+            grep -E "^COAT|^SIM|^SAVED" coat.txt; cp blender/assets/coat8_*.npz jpg/; case "$S" in coat_her) S=oth2;; coat_tallb3|coat_hers) blender-app/blender -b --python-exit-code 7 -P blender/floor8_shots.py -- touch8 out/touch8 60 1 0 > jpg/touch8-log.txt 2>&1 || true; S=oth3;; *) S=oth4;; esac
+          fi
+          blender-app/blender -b --python-exit-code 7 -P blender/floor8_shots.py -- "$S" "out/$S" "$1" "$2" "$F" > log.txt 2>&1 || { mkdir -p jpg; cp log.txt "jpg/$S-log.txt"; cp /tmp/blender.crash.txt "jpg/$S-crash.txt" || true; tail -40 log.txt; exit 1; }
+          grep -E "^FRAME|^INFO|Error" log.txt || true; mkdir -p jpg
+          for f in out/$S/*.png; do ffmpeg -v error -y -i "$f" -pix_fmt yuvj444p -qmin 1 -q:v 1 "jpg/$S-$(basename "$f" .png).jpg"; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "j-${{ matrix.m.i }}-${{ matrix.m.s }}", path: "jpg/", retention-days: 5, compression-level: 0, if-no-files-found: ignore }
